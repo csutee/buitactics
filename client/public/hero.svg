@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#42205f"/><stop offset=".5" stop-color="#c43a91"/><stop offset="1" stop-color="#ff8f6b"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#ffd9a8"/><stop offset=".35" stop-color="#ff8fa8" stop-opacity=".75"/><stop offset="1" stop-color="#ff5fb0" stop-opacity="0"/></radialGradient>
+    <linearGradient id="skin" x2="1" y2=".3"><stop stop-color="#8a4068"/><stop offset=".4" stop-color="#d98a7c"/><stop offset="1" stop-color="#ffc9a0"/></linearGradient>
+    <linearGradient id="shade" x2="1"><stop stop-color="#1d0b45" stop-opacity=".75"/><stop offset=".5" stop-color="#3a1260" stop-opacity=".15"/><stop offset="1" stop-color="#ff7fc0" stop-opacity=".3"/></linearGradient>
+    <linearGradient id="lens" x2="1" y2="1"><stop stop-color="#0c0718"/><stop offset=".5" stop-color="#3a1560"/><stop offset="1" stop-color="#ff5fae"/></linearGradient>
+    <linearGradient id="hair" x2="1"><stop stop-color="#130a1c"/><stop offset="1" stop-color="#54243f"/></linearGradient>
+    <linearGradient id="floor" y2="1" x2="0"><stop stop-color="#1b0a25" stop-opacity="0"/><stop offset="1" stop-color="#1b0a25"/></linearGradient>
+    <pattern id="stripes" width="800" height="84" patternUnits="userSpaceOnUse"><rect width="800" height="84" fill="#4d9fd6"/><path d="M0 12Q400 52 800 12V52Q400 92 0 52Z" fill="#1d2f7d"/></pattern>
+    <pattern id="stripes2" width="60" height="60" patternUnits="userSpaceOnUse" patternTransform="rotate(8)"><rect width="60" height="60" fill="#4d9fd6"/><rect width="30" height="60" fill="#1d2f7d"/></pattern>
+    <path id="torso" d="M-85 412C-150 424-215 432-250 470C-262 540-236 620-226 690C-232 770-236 840-232 920H232C236 840 232 770 226 690C236 620 262 540 250 470C215 432 150 424 85 412Q0 470-85 412Z"/>
+    <path id="face" d="M-82 222C-88 290-82 335-58 366Q-30 398 0 400Q30 398 58 366C82 335 88 290 82 222C76 150-76 150-82 222Z"/>
+    <clipPath id="faceClip"><use href="#face"/></clipPath>
+    <g id="rose"><circle r="17" fill="#d14a93"/><path d="M-15-4Q-4-20 9-12Q18 0 7 11Q-8 18-15-4Z" fill="#ff9cc8"/><path d="M-6-2Q2-11 8-2Q3 8-6-2Z" fill="#b5307a"/></g>
+    <!-- Befeszített kar: váll, könyök, ököl. A bal kar ennek a tükörképe. -->
+    <g id="arm">
+      <path d="M205 452C250 405 312 372 350 388C378 398 400 420 424 428C462 440 470 480 446 506C410 540 300 560 232 552Z" fill="url(#skin)"/>
+      <path d="M446 506C478 488 478 440 462 400C446 345 420 300 398 268L338 284C340 330 352 368 372 412C384 446 412 500 446 506Z" fill="url(#skin)"/>
+      <path d="M262 436C300 388 342 390 362 424C342 408 300 410 262 436Z" fill="#ffe2bd" opacity=".75"/>
+      <path d="M368 410C376 444 392 462 412 470M290 522Q350 532 404 506" fill="none" stroke="#5e2052" stroke-width="6" stroke-linecap="round" opacity=".7"/>
+      <path d="M404 300C432 340 452 388 460 436" fill="none" stroke="#ffe2bd" stroke-width="7" stroke-linecap="round" opacity=".7"/>
+      <path d="M332 284C312 262 304 226 318 204C334 186 380 182 402 200C420 220 416 258 400 280Z" fill="url(#skin)"/>
+      <path d="M318 208Q314 238 326 246Q340 248 342 206M342 202Q338 240 350 248Q364 248 366 200M366 198Q364 238 376 244Q390 242 392 200M322 256Q352 272 386 252" fill="none" stroke="#5e2052" stroke-width="5" stroke-linecap="round" opacity=".75"/>
+    </g>
+    <path id="sleeve" d="M150 424C210 420 262 408 300 410C318 450 316 520 296 566C262 580 232 580 205 572Z"/>
+  </defs>
+
+  <rect width="1600" height="900" fill="url(#sky)"/>
+  <circle cx="1030" cy="300" r="620" fill="url(#glow)"/>
+  <g fill="#ffd0e6" opacity=".16"><path d="M1030 300L1700-80V60Z"/><path d="M1030 300L1700 330V470Z"/><path d="M1030 300L500-100H680Z"/><path d="M1030 300L-100 120V280Z"/><path d="M1030 300L1200-100H1290Z"/></g>
+
+  <!-- Várfal és fák -->
+  <path d="M0 400L90 392V360H150V396L300 420V388H352V430L520 470L700 520V900H0Z" fill="#54255f"/>
+  <path d="M1600 350L1500 372V340H1440V384L1290 430V402H1240V446L1100 500L700 520V900H1600Z" fill="#7c2f72"/>
+  <g fill="none" stroke="#31123f" stroke-width="4" opacity=".55"><path d="M0 470L240 486L520 540M0 560L300 570L620 610M0 660H660M90 478V560M220 486V566M360 506V574M150 566V660M330 574V660M500 596V660"/><path d="M1600 440L1380 470L1130 540M1600 540L1350 556L1100 610M1600 650H1100M1500 455V546M1390 470V552M1270 500V574M1450 550V650M1290 566V650"/></g>
+  <g fill="#34163f"><path d="M420 470C360 440 350 380 400 350C400 290 480 270 520 310C580 300 610 360 580 400C600 450 540 490 500 474V560H478V474Z"/><path d="M1370 430C1300 410 1300 340 1350 320C1350 250 1440 240 1470 290C1530 290 1550 350 1520 390C1520 430 1470 440 1440 430V540H1416V430Z"/></g>
+
+  <g transform="translate(860 135) scale(.84)">
+    <use href="#arm"/><use href="#arm" transform="scale(-1 1)"/>
+    <g id="sleeves"><use href="#sleeve" fill="url(#stripes2)"/><use href="#sleeve" fill="url(#stripes2)" transform="scale(-1 1)"/></g>
+    <path d="M-62 340V430Q0 480 62 430V340Z" fill="#a5566c"/>
+    <g transform="translate(-400 0)"><use href="#torso" x="400" fill="url(#stripes)"/></g>
+    <use href="#torso" fill="url(#shade)"/>
+    <path d="M-86 412Q0 474 86 412" fill="none" stroke="#17245f" stroke-width="13"/>
+    <path d="M-190 560Q-100 620-10 580M190 560Q100 620 10 580M-226 690Q-190 730-150 738M226 690Q190 730 150 738" fill="none" stroke="#160c45" stroke-width="8" stroke-linecap="round" opacity=".5"/>
+    <path d="M250 470C262 540 236 620 226 690C232 770 236 840 232 920" fill="none" stroke="#ffb5d6" stroke-width="7"/>
+    <path d="M-250 470C-262 540-236 620-226 690C-232 770-236 840-232 920" fill="none" stroke="#59c8ff" stroke-width="6" opacity=".8"/>
+
+    <path d="M-84 252Q-108 244-100 284Q-94 316-78 312ZM84 252Q108 244 100 284Q94 316 78 312Z" fill="#c67878"/>
+    <use href="#face" fill="url(#skin)"/>
+    <g clip-path="url(#faceClip)">
+      <path d="M-90 300C-70 330-52 340-34 334Q0 318 34 334C52 340 70 330 90 300V410H-90Z" fill="#4a1f3c" opacity=".38"/>
+      <path d="M-100 150H-36C-58 230-52 320-20 410H-100Z" fill="#32104e" opacity=".4"/>
+    </g>
+    <path d="M4 262Q16 296 14 306Q2 318-14 308" fill="none" stroke="#74304f" stroke-width="5" stroke-linecap="round"/>
+    <path d="M-32 330Q0 318 32 330" fill="none" stroke="#3a1830" stroke-width="7" stroke-linecap="round" opacity=".7"/>
+    <path d="M-28 349Q6 360 36 342" fill="none" stroke="#692040" stroke-width="7" stroke-linecap="round"/>
+    <path d="M-14 378Q0 384 14 378" fill="none" stroke="#3a1830" stroke-width="9" stroke-linecap="round" opacity=".6"/>
+    <path d="M-92 248C-104 190-92 140-50 124C-20 96 56 98 82 134C106 160 102 210 92 248L80 214C74 196 62 190 50 182L38 200L18 178L2 202L-18 180L-38 206L-54 190C-72 200-80 220-82 250Z" fill="url(#hair)"/>
+    <path d="M-34 138Q10 108 56 138M-10 152Q30 130 72 162" fill="none" stroke="#b0507c" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+    <path d="M-92 238H92V250H-92Z" fill="#0c0718"/>
+    <path d="M-80 234H-10Q-8 284-40 286Q-76 286-80 234ZM80 234H10Q8 284 40 286Q76 286 80 234Z" fill="url(#lens)" stroke="#0c0718" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M-66 244L-40 244L-58 268ZM26 244L52 244L34 268Z" fill="#fff" opacity=".55"/>
+  </g>
+
+  <rect y="620" width="1600" height="280" fill="url(#floor)"/>
+  <g fill="#2a1038"><path d="M430 900Q470 780 570 810Q640 760 690 830Q740 820 760 900Z"/><path d="M960 900Q980 810 1050 830Q1110 750 1180 810Q1270 780 1300 900Z"/></g>
+  <g><use href="#rose" x="500" y="838"/><use href="#rose" x="560" y="826"/><use href="#rose" x="618" y="806"/><use href="#rose" x="664" y="846"/><use href="#rose" x="590" y="870"/><use href="#rose" x="1030" y="850"/><use href="#rose" x="1090" y="808"/><use href="#rose" x="1150" y="800"/><use href="#rose" x="1120" y="862"/><use href="#rose" x="1210" y="826"/><use href="#rose" x="1250" y="868"/></g>
+  <g fill="#ffd0a0"><circle cx="520" cy="250" r="4"/><circle cx="620" cy="130" r="3"/><circle cx="1180" cy="120" r="5"/><circle cx="1350" cy="210" r="3"/><circle cx="1260" cy="640" r="4"/><circle cx="450" cy="680" r="4"/><circle cx="1060" cy="90" r="3"/></g>
+</svg>

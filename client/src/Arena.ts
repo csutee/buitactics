@@ -1,0 +1,461 @@
+import * as THREE from 'three';
+import {
+  BENCH, COLS, ITEMS, UNITS, interest,
+  type Battle, type BattleEvent, type CarouselView, type GameView, type PlayerView, type Unit,
+} from '../../shared/game.ts';
+import { animateFigure, dispose, makeFigure } from './figures.ts';
+import { buildScenery } from './scenery.ts';
+
+const SIZE = 1.45;
+type Handlers = {
+  move: (uid: number, slot: number) => void;
+  sell: (uid: number) => void;
+  walk: (x: number, z: number) => void;
+  inspect: (unit: Unit | null) => void;
+  dragging: (unit: Unit | null) => void;
+};
+type Entity = {
+  key: string; look: string; group: THREE.Group; tag: HTMLDivElement; unit: Unit | null;
+  from: THREE.Vector3; to: THREE.Vector3; moveAt: number; moveMs: number;
+  hitAt: number; castAt: number; status: string; statusUntil: number; ability: string; abilityUntil: number; lunge: THREE.Vector3 | null; stunUntil: number;
+  hp: number; maxHp: number; mana: number; maxMana: number; enemy: boolean;
+};
+type Item = {
+  key: string; def: string; star: number; items: string[]; pos: THREE.Vector3; unit: Unit | null; enemy: boolean;
+  hp: number; maxHp: number; mana: number; maxMana: number; label?: string; level?: number; life?: number;
+};
+type Shot = { mesh: THREE.Object3D; from: Entity; to: Entity; at: number; ms: number };
+
+const cellPos = (cell: number) => {
+  const r = Math.floor(cell / COLS);
+  return new THREE.Vector3(((cell % COLS) - 3 + (r % 2 ? 0.25 : -0.25)) * SIZE, 0, (r - 3.5) * SIZE * 0.87);
+};
+const slotPos = (slot: number) =>
+  slot < BENCH ? new THREE.Vector3((slot - 4) * 1.25, 0, 6) : cellPos(slot - BENCH + 28);
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export class Arena {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 90);
+  private entities = new Map<string, Entity>();
+  private shots: Shot[] = [];
+  private map: ReturnType<typeof buildScenery>;
+  /** A saját játékosfigura helye; csak helyben, jobb gombbal mozgatható. */
+  private legend = new THREE.Vector3(-8.1, 0, 3.9);
+  private observer: ResizeObserver;
+  private view: GameView | null = null;
+  private battle: Battle | null = null;
+  private played = 0;
+  private skew = 0;
+  private drag: { entity: Entity; x: number; y: number; moved: boolean } | null = null;
+  private ray = new THREE.Raycaster();
+  private host: HTMLElement;
+  private on: Handlers;
+
+  constructor(host: HTMLElement, on: Handlers) {
+    this.host = host;
+    this.on = on;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    host.prepend(this.renderer.domElement);
+    const { scene } = this;
+    scene.background = new THREE.Color('#241049');
+    scene.fog = new THREE.Fog('#3a1a63', 24, 55);
+    scene.add(new THREE.HemisphereLight('#e9e2ff', '#6a3a8c', 2.5));
+    const sun = new THREE.DirectionalLight('#ffd9b8', 2.7);
+    sun.position.set(-7, 12, 5);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 12, bottom: -12 });
+    scene.add(sun);
+
+    this.map = buildScenery(scene, cellPos, slotPos, SIZE);
+
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(host);
+    this.resize();
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', this.down);
+    el.addEventListener('pointermove', this.moving);
+    el.addEventListener('pointerup', this.up);
+    el.addEventListener('pointercancel', () => this.endDrag());
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  destroy() {
+    this.renderer.setAnimationLoop(null);
+    this.observer.disconnect();
+    this.sync([]);
+    dispose(this.scene);
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  private resize() {
+    const { clientWidth: w, clientHeight: h } = this.host;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    const d = Math.max(1.2, 1.75 / this.camera.aspect);
+    this.camera.position.set(0, 13.5 * d, 12.5 * d);
+    this.camera.lookAt(0, 0, 1.9);
+    Object.assign(this.scene.fog!, { near: 21 * d, far: 48 * d });
+    this.camera.updateProjectionMatrix();
+  }
+
+  private now() { return Date.now() + this.skew; }
+
+  // ---------- szerverállapot ----------
+
+  setView(view: GameView, battle: Battle | null) {
+    this.skew = view.now - Date.now();
+    this.view = view;
+    const fight = view.battleId !== null && battle?.id === view.battleId ? battle : null;
+    const carousel = view.phase === 'carousel';
+    this.map.ring.visible = carousel;
+    this.map.setInterest(interest(view.gold));
+    if (carousel) { this.battle = null; return; }
+
+    const list: Item[] = view.units
+      .filter((u) => u.slot < BENCH || !fight)
+      .map((u) => ({ key: `u${u.uid}`, def: u.def, star: u.star, items: u.items, pos: slotPos(u.slot), unit: u, enemy: false, hp: 1, maxHp: 1, mana: 0, maxMana: 0 }));
+    if (fight) {
+      for (const f of fight.fighters) {
+        const cell = view.battleSide ? 55 - f.cell : f.cell;
+        list.push({
+          key: `b${fight.id}-${f.id}`, def: f.def, star: f.star, items: f.items, pos: cellPos(cell),
+          unit: { uid: -1, def: f.def, star: f.star, items: f.items, slot: -1 }, enemy: f.side !== view.battleSide,
+          hp: f.hp, maxHp: f.maxHp, mana: f.mana, maxMana: f.maxMana,
+        });
+      }
+    }
+    const legend = (p: PlayerView | undefined, pos: THREE.Vector3) => p && list.push({
+      key: `p${p.idx}`, def: `runner${p.idx}`, star: 1, items: [], pos, unit: null, enemy: false,
+      hp: 0, maxHp: 0, mana: 0, maxMana: 0, label: p.name, level: p.level, life: p.hp,
+    });
+    legend(view.players[view.watching], this.legend);
+    if (fight) legend(view.players.find((p) => p.name === view.opponent || `${p.name} (szellem)` === view.opponent), new THREE.Vector3(8.1, 0, -3.9));
+    const restart = fight?.id !== this.battle?.id;
+    this.battle = fight;
+    this.sync(list);
+    if (restart) {
+      this.played = 0;
+      // Az idézett egységek csak a 'spawn' eseménynél jelennek meg.
+      for (const f of fight?.fighters ?? []) if (f.summoned) this.show(this.entities.get(`b${fight!.id}-${f.id}`), false);
+    }
+  }
+
+  setCarousel(c: CarouselView) {
+    if (!this.view || this.view.phase !== 'carousel') return;
+    const base = { star: 1, unit: null, enemy: false, hp: 0, maxHp: 0, mana: 0, maxMana: 0 };
+    this.sync([
+      ...c.units.map((u, i) => {
+        const owner = c.players.find((p) => p.idx === u.taken);
+        // A kiválasztott hős a gazdája mögé kerül.
+        const pos = owner ? new THREE.Vector3(owner.x * 1.25, 0, owner.z * 1.25) : new THREE.Vector3(u.x, 0, u.z);
+        return { ...base, key: `c${i}`, def: u.def, items: [u.item], pos };
+      }),
+      ...c.players.map((p) => ({
+        ...base, key: `p${p.idx}`, def: `runner${p.idx}`, items: [] as string[], pos: new THREE.Vector3(p.x, 0, p.z),
+        label: this.view!.players[p.idx].name, enemy: !p.free,
+      })),
+    ], 110);
+  }
+
+  private sync(list: Item[], glide = 0) {
+    const keep = new Set(list.map((x) => x.key));
+    for (const [key, e] of this.entities) if (!keep.has(key)) this.remove(e);
+    for (const x of list) {
+      const look = `${x.def}/${x.star}/${x.items}/${x.enemy}/${x.level}/${x.life}`;
+      let e = this.entities.get(x.key);
+      if (e && e.look !== look) { this.remove(e); e = undefined; }
+      if (!e) {
+        const group = makeFigure(x.def, x.star);
+        group.position.copy(x.pos);
+        if (!x.enemy && x.def in UNITS && x.hp) group.rotation.y = Math.PI;
+        this.scene.add(group);
+        const tag = document.createElement('div');
+        tag.className = `unit-tag${x.enemy ? ' enemy' : ''}`;
+        tag.innerHTML = x.label ? `<b>${x.level ? `<s>${x.level}</s>` : ''}${esc(x.label)}</b>${x.life === undefined ? '' : `<i class="hp life"><i style="width:${x.life}%"></i></i>`}` :
+          `${x.star > 1 ? `<u class="s${x.star}">${'★'.repeat(x.star)}</u>` : ''}` +
+          `${x.unit ? '<i class="hp"><i></i></i>' : ''}${x.maxMana ? '<i class="mana"><i></i></i>' : ''}` +
+          `<span>${x.items.map((it) => `<span class="tile t-${it}">${ITEMS[it].icon}</span>`).join('')}</span>`;
+        this.host.append(tag);
+        e = {
+          key: x.key, look, group, tag, unit: x.unit, from: x.pos.clone(), to: x.pos.clone(), moveAt: 0, moveMs: 1,
+          hitAt: 0, castAt: 0, status: '', statusUntil: 0, ability: '', abilityUntil: 0, lunge: null, stunUntil: 0, hp: x.hp, maxHp: x.maxHp, mana: x.mana, maxMana: x.maxMana, enemy: x.enemy,
+        };
+        this.entities.set(x.key, e);
+      }
+      e.unit = x.unit;
+      if (glide || x.unit?.slot !== -1) this.glide(e, x.pos, glide || 1, this.now());
+    }
+  }
+
+  private remove(e: Entity) {
+    if (this.drag?.entity === e) this.endDrag();
+    this.shots = this.shots.filter((s) => {
+      if (s.from !== e && s.to !== e) return true;
+      this.scene.remove(s.mesh);
+      dispose(s.mesh);
+      return false;
+    });
+    this.scene.remove(e.group);
+    dispose(e.group);
+    e.tag.remove();
+    this.entities.delete(e.key);
+  }
+
+  private glide(e: Entity, to: THREE.Vector3, ms: number, at: number) {
+    if (e.to.distanceToSquared(to) < 1e-6) return;
+    e.from.copy(e.group.position).setY(0);
+    e.to.copy(to);
+    e.moveAt = at;
+    e.moveMs = ms;
+    if (ms > 1) e.group.rotation.y = Math.atan2(to.x - e.from.x, to.z - e.from.z);
+  }
+
+  // ---------- harc visszajátszása ----------
+
+  private apply(ev: BattleEvent, at: number, fresh: boolean) {
+    const get = (id: number) => this.entities.get(`b${this.battle!.id}-${id}`);
+    const u = get(ev.u);
+    if (!u) return;
+    if (ev.k === 'move') {
+      this.glide(u, cellPos(this.view!.battleSide ? 55 - ev.cell : ev.cell), fresh ? ev.d : 1, at);
+    } else if (ev.k === 'die') {
+      u.hp = 0;
+      this.show(u, false);
+    } else if (ev.k === 'stun') {
+      u.stunUntil = Math.max(u.stunUntil, at + ev.d);
+    } else if (ev.k === 'cast') {
+      u.mana = 0;
+      u.castAt = at;
+      u.ability = ev.ability;
+      u.abilityUntil = at + ev.d;
+      if (ev.ability === 'dance') this.say(u, '🎤 Énekel', at + ev.d);
+      if (ev.ability === 'heal') this.say(u, '💚 Pihen', at + ev.d);
+    } else if (ev.k === 'spawn') {
+      this.show(u, true);
+      if (fresh) this.float(u, '🐕 Hádész!', 'coin');
+    } else if (ev.k === 'buff') {
+      u.hp = ev.hp;
+      u.maxHp = ev.maxHp;
+      if (fresh) this.float(u, '⬆ Erősebb', 'heal');
+    } else if (ev.k === 'dot') {
+      this.say(u, '🧢 Sapkás', at + ev.d);
+    } else if (ev.k === 'heal') {
+      u.hp = ev.hp;
+      if (fresh) this.float(u, `+${ev.n}`, 'heal');
+    } else if (ev.k === 'hit') {
+      const v = get(ev.v);
+      if (!v) return;
+      v.hp = ev.hp;
+      if (fresh) this.float(v, String(ev.dmg), 'magic');
+    } else if (ev.k === 'gold') {
+      if (fresh) { this.float(u, `🪙 +${ev.n}`, 'coin'); this.coin(u, at); }
+    } else {
+      const v = get(ev.v);
+      if (!v) return;
+      const aim = v.to.clone().sub(u.to);
+      u.group.rotation.y = Math.atan2(aim.x, aim.z);
+      if (ev.k === 'throw') {
+        if (!fresh) return;
+        if (ev.look === 'charm') this.shoot(u, v, at, ev.d, '#ff4fa8', 0.3);
+        else if (ev.look === 'bolt') this.shoot(u, v, at, ev.d, '#a45cff', 0.32);
+        else this.toss(u, v, at, ev.d, `shot-${ev.look}`);
+        return;
+      }
+      v.hp = ev.hp;
+      u.mana = ev.mana;
+      if (!fresh) return;
+      u.hitAt = at;
+      u.lunge = aim.normalize();
+      const { def } = this.battle!.fighters[ev.u];
+      if (def === 'soki') this.shoot(u, v, at, 160, '#ffc2e2', 0.12);
+      if (def === 'aszabo') this.shoot(u, v, at, 160, '#c79bff', 0.14);
+      if (def === 'kartalib') this.toss(u, v, at, 200, 'shot-cap');
+      if (def === 'szoboszlai') this.toss(u, v, at, 220, 'shot-ball');
+      if (def === 'kevin') this.toss(u, v, at, 180, 'shot-cash');
+      if (ev.crit) this.float(v, String(ev.dmg), 'crit');
+    }
+  }
+
+  private show(e: Entity | undefined, visible: boolean) {
+    if (!e) return;
+    e.group.visible = visible;
+    e.tag.style.display = visible ? '' : 'none';
+  }
+
+  private say(e: Entity, text: string, until: number) {
+    e.status = text;
+    e.statusUntil = until;
+  }
+
+  private shoot(from: Entity, to: Entity, at: number, ms: number, color: string, size: number) {
+    const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(size, 1), new THREE.MeshBasicMaterial({ color }));
+    this.scene.add(mesh);
+    this.shots.push({ mesh, from, to, at, ms });
+  }
+
+  private toss(from: Entity, to: Entity, at: number, ms: number, kind: string) {
+    const mesh = makeFigure(kind);
+    this.scene.add(mesh);
+    this.shots.push({ mesh, from, to, at, ms });
+  }
+
+  private coin(u: Entity, at: number) {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 14), new THREE.MeshBasicMaterial({ color: '#ffd24a' }));
+    this.scene.add(mesh);
+    this.shots.push({ mesh, from: u, to: u, at, ms: 900 });
+  }
+
+  private float(e: Entity, text: string, kind: string) {
+    const s = document.createElement('em');
+    s.className = kind;
+    s.textContent = text;
+    s.onanimationend = () => s.remove();
+    e.tag.append(s);
+  }
+
+  private frame() {
+    const now = this.now();
+    this.map.animate(performance.now());
+    const b = this.battle;
+    if (b) {
+      for (; this.played < b.events.length && b.startAt + b.events[this.played].t <= now; this.played++) {
+        const at = b.startAt + b.events[this.played].t;
+        this.apply(b.events[this.played], at, now - at < 500);
+      }
+    }
+    const { clientWidth: w, clientHeight: h } = this.host;
+    const v = new THREE.Vector3();
+    for (const e of this.entities.values()) {
+      if (this.drag?.entity !== e) {
+        e.group.position.lerpVectors(e.from, e.to, Math.min(1, Math.max(0, (now - e.moveAt) / e.moveMs)));
+        const hit = (now - e.hitAt) / 220;
+        if (e.lunge && hit < 1) e.group.position.addScaledVector(e.lunge, Math.sin(hit * Math.PI) * 0.35);
+        if (now < e.stunUntil) e.group.rotation.z = Math.sin(now / 60) * 0.1;
+        else e.group.rotation.z = 0;
+      }
+      animateFigure(e.group, now % 1e7, {
+        moving: e.moveMs > 1 && now - e.moveAt < e.moveMs + 60,
+        attack: (now - e.hitAt) / 380, cast: (now - e.castAt) / 700, stunned: now < e.stunUntil,
+        dancing: e.ability === 'dance' && now < e.abilityUntil, resting: e.ability === 'heal' && now < e.abilityUntil,
+      });
+      v.copy(e.group.position).setY(e.group.position.y + 2.6 * e.group.scale.y * (e.key.startsWith('p') ? 0.55 : 1)).project(this.camera);
+      e.tag.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;
+      const status = now < e.stunUntil ? '💫 Elkábult' : now < e.statusUntil ? e.status : '';
+      if (e.tag.dataset.status !== status) e.tag.dataset.status = status;
+      if (e.maxHp) e.tag.style.setProperty('--hp', String(e.hp / e.maxHp));
+      if (e.maxMana) e.tag.style.setProperty('--mana', String(e.mana / e.maxMana));
+    }
+    this.shots = this.shots.filter((s) => {
+      const p = (now - s.at) / s.ms;
+      if (p >= 1) {
+        this.scene.remove(s.mesh);
+        dispose(s.mesh);
+        return false;
+      }
+      s.mesh.position.lerpVectors(s.from.group.position, s.to.group.position, Math.max(0, p));
+      s.mesh.position.y = s.from === s.to ? 2 + Math.sin(p * Math.PI) * 1.6 : 1.1;
+      if (s.from === s.to) s.mesh.rotation.x = p * 25;
+      else if (s.mesh instanceof THREE.Group) s.mesh.rotation.set(p * 9, p * 6, 0);
+      return true;
+    });
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  // ---------- egér és érintés ----------
+
+  private aim(x: number, y: number) {
+    const r = this.host.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2), this.camera);
+  }
+  private ground(x: number, y: number) {
+    this.aim(x, y);
+    return this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+  }
+  private slotAt(x: number, y: number) {
+    const p = this.ground(x, y);
+    if (!p) return null;
+    for (let s = 0; s < BENCH + 28; s++) if (slotPos(s).distanceTo(p) < SIZE * 0.5) return s;
+    return null;
+  }
+  private entityAt(x: number, y: number) {
+    this.aim(x, y);
+    let best: Entity | null = null;
+    let near = Infinity;
+    for (const e of this.entities.values()) {
+      if (!e.unit || !e.group.visible) continue;
+      const hit = this.ray.intersectObject(e.group, true)[0];
+      if (hit && hit.distance < near) { near = hit.distance; best = e; }
+    }
+    if (best) return best;
+    const slot = this.slotAt(x, y);
+    return [...this.entities.values()].find((e) => slot !== null && e.unit?.slot === slot) ?? null;
+  }
+  /** A saját egység a képernyő adott pontján, tárgyak ráhúzásához. */
+  unitAt(x: number, y: number) {
+    const u = this.entityAt(x, y)?.unit;
+    return u && u.uid > 0 ? u : null;
+  }
+
+  private down = (ev: PointerEvent) => {
+    if (!this.view) return;
+    if (this.view.phase === 'carousel') {
+      const p = this.ground(ev.clientX, ev.clientY);
+      if (p) this.on.walk(p.x, p.z);
+      return;
+    }
+    if (ev.button === 2) {
+      const p = this.ground(ev.clientX, ev.clientY);
+      const own = this.entities.get(`p${this.view.me}`);
+      if (!p || !own) return;
+      this.legend.set(THREE.MathUtils.clamp(p.x, -8.4, 8.4), 0, THREE.MathUtils.clamp(p.z, -6.8, 6.8));
+      this.glide(own, this.legend, this.legend.distanceTo(own.group.position) * 170, this.now());
+      return;
+    }
+    const entity = this.entityAt(ev.clientX, ev.clientY);
+    this.on.inspect(entity?.unit ?? null);
+    const locked = this.view.phase !== 'planning' && (entity?.unit?.slot ?? 0) >= BENCH;
+    if (!entity?.unit || entity.unit.uid < 0 || ev.button !== 0 || locked || this.view.watching !== this.view.me) return;
+    this.drag = { entity, x: ev.clientX, y: ev.clientY, moved: false };
+    this.renderer.domElement.setPointerCapture(ev.pointerId);
+  };
+
+  private moving = (ev: PointerEvent) => {
+    const d = this.drag;
+    if (!d) return;
+    if (!d.moved) {
+      if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 6) return;
+      d.moved = true;
+      this.map.hexes.visible = this.view!.phase === 'planning';
+      this.on.dragging(d.entity.unit);
+    }
+    const p = this.ground(ev.clientX, ev.clientY);
+    if (p) d.entity.group.position.set(p.x, 0.5, p.z);
+    const slot = this.slotAt(ev.clientX, ev.clientY);
+    this.map.showMarker(slot);
+  };
+
+  private up = (ev: PointerEvent) => {
+    const d = this.drag;
+    const unit = d?.entity.unit;
+    this.endDrag();
+    if (!d?.moved || !unit) return;
+    if (document.elementsFromPoint(ev.clientX, ev.clientY).some((e) => e.classList.contains('shopbar'))) return this.on.sell(unit.uid);
+    const slot = this.slotAt(ev.clientX, ev.clientY);
+    if (slot !== null && slot !== unit.slot) this.on.move(unit.uid, slot);
+  };
+
+  private endDrag() {
+    if (this.drag?.moved) this.on.dragging(null);
+    this.drag = null;
+    this.map.hexes.visible = false;
+    this.map.showMarker(null);
+  }
+}

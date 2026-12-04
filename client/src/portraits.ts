@@ -1,0 +1,40 @@
+import * as THREE from 'three';
+import { SHOP_UNITS, UNITS } from '../../shared/game.ts';
+import { dispose, makeFigure } from './figures.ts';
+
+let cache: Record<string, string> | null = null;
+
+/** A hősök 3D modelljéből készült arcképek a bolthoz és a sebzéspanelhez. Új modellnél maguktól frissülnek. */
+export function portraits(): Record<string, string> {
+  if (cache) return cache;
+  cache = {};
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  } catch {
+    return cache;
+  }
+  renderer.setSize(320, 200);
+  const camera = new THREE.PerspectiveCamera(30, 1.6, 0.1, 20);
+  camera.position.set(0.5, 1.75, 3.1);
+  camera.lookAt(0, 1.45, 0);
+  for (const def of [...SHOP_UNITS, 'hades']) {
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight('#ffffff', '#5a3a80', 2.4));
+    const key = new THREE.DirectionalLight('#ffe0b8', 2.8);
+    key.position.set(2, 3, 3);
+    const rim = new THREE.DirectionalLight('#7fd0ff', 3);
+    rim.position.set(-3, 2, -2);
+    scene.add(key, rim);
+    const figure = makeFigure(def);
+    figure.rotation.y = 0.25;
+    figure.scale.setScalar(def === 'hades' ? 1.7 : UNITS[def].range > 1 ? 1 : 0.95);
+    scene.add(figure);
+    renderer.render(scene, camera);
+    cache[def] = renderer.domElement.toDataURL();
+    dispose(scene);
+  }
+  renderer.dispose();
+  renderer.forceContextLoss();
+  return cache;
+}
