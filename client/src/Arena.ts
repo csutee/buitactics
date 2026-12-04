@@ -24,6 +24,7 @@ type Item = {
   key: string; def: string; star: number; items: string[]; pos: THREE.Vector3; unit: Unit | null; enemy: boolean;
   hp: number; maxHp: number; mana: number; maxMana: number; label?: string; level?: number; life?: number;
 };
+type Spin = { mesh: THREE.Object3D; owner: Entity; at: number; ms: number };
 type Shot = { mesh: THREE.Object3D; from: Entity; to: Entity; at: number; ms: number };
 
 const cellPos = (cell: number) => {
@@ -40,6 +41,7 @@ export class Arena {
   private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 90);
   private entities = new Map<string, Entity>();
   private shots: Shot[] = [];
+  private spins: Spin[] = [];
   private map: ReturnType<typeof buildScenery>;
   /** A saját játékosfigura helye; csak helyben, jobb gombbal mozgatható. */
   private legend = new THREE.Vector3(-8.1, 0, 3.9);
@@ -117,11 +119,16 @@ export class Arena {
     const carousel = view.phase === 'carousel';
     this.map.ring.visible = carousel;
     this.map.setInterest(interest(view.gold));
-    if (carousel) { this.battle = null; return; }
+    if (carousel) { this.battle = null; this.clearSpins(); return; }
 
     const list: Item[] = view.units
       .filter((u) => u.slot < BENCH || !fight)
       .map((u) => ({ key: `u${u.uid}`, def: u.def, star: u.star, items: u.items, pos: slotPos(u.slot), unit: u, enemy: false, hp: 1, maxHp: 1, mana: 0, maxMana: 0 }));
+    // Gyakorlópálya: az ellenfél táblája harc nélkül is látszik, tükrözve a túlsó térfélre.
+    if (!fight) for (const u of view.enemy) list.push({
+      key: `e${u.uid}`, def: u.def, star: u.star, items: u.items, pos: cellPos(55 - (u.slot - BENCH + 28)),
+      unit: u, enemy: true, hp: 1, maxHp: 1, mana: 0, maxMana: 0,
+    });
     if (fight) {
       for (const f of fight.fighters) {
         const cell = view.battleSide ? 55 - f.cell : f.cell;
@@ -143,6 +150,7 @@ export class Arena {
     this.sync(list);
     if (restart) {
       this.played = 0;
+      this.clearSpins();
       // Az idézett egységek csak a 'spawn' eseménynél jelennek meg.
       for (const f of fight?.fighters ?? []) if (f.summoned) this.show(this.entities.get(`b${fight!.id}-${f.id}`), false);
     }
@@ -175,6 +183,15 @@ export class Arena {
       if (!e) {
         const group = makeFigure(x.def, x.star);
         group.position.copy(x.pos);
+        // Paksi pacek: zöld sugárzó gyűrű harc közben, nagyjából 2 hexa sugarú
+        if (x.key.startsWith('b') && UNITS[x.def]?.traits?.includes('paksi')) {
+          const aura = new THREE.Mesh(new THREE.RingGeometry(0.4, SIZE * 2.1, 40),
+            new THREE.MeshBasicMaterial({ color: '#7dff3a', transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }));
+          aura.rotation.x = -Math.PI / 2;
+          aura.position.y = 0.04;
+          aura.name = 'aura';
+          group.add(aura);
+        }
         if (!x.enemy && x.def in UNITS && x.hp) group.rotation.y = Math.PI;
         this.scene.add(group);
         const tag = document.createElement('div');
@@ -245,6 +262,13 @@ export class Arena {
       u.hp = ev.hp;
       u.maxHp = ev.maxHp;
       if (fresh) this.float(u, '⬆ Erősebb', 'heal');
+    } else if (ev.k === 'spin') {
+      // Később csatlakozva is látszik, amíg pörög.
+      if (this.now() >= at + ev.d) return;
+      const mesh = makeFigure('shot-key');
+      this.scene.add(mesh);
+      this.spins.push({ mesh, owner: u, at, ms: ev.d });
+      this.say(u, '🗝️ Pörget', at + ev.d);
     } else if (ev.k === 'dot') {
       this.say(u, '🧢 Sapkás', at + ev.d);
     } else if (ev.k === 'heal') {
@@ -280,6 +304,7 @@ export class Arena {
       if (def === 'kartalib') this.toss(u, v, at, 200, 'shot-cap');
       if (def === 'szoboszlai') this.toss(u, v, at, 220, 'shot-ball');
       if (def === 'kevin') this.toss(u, v, at, 180, 'shot-cash');
+      if (def === 'bui') this.shoot(u, v, at, 170, '#ffffff', 0.07); // kréta
       if (ev.crit) this.float(v, String(ev.dmg), 'crit');
     }
   }
@@ -305,6 +330,11 @@ export class Arena {
     const mesh = makeFigure(kind);
     this.scene.add(mesh);
     this.shots.push({ mesh, from, to, at, ms });
+  }
+
+  private clearSpins() {
+    for (const s of this.spins) { this.scene.remove(s.mesh); dispose(s.mesh); }
+    this.spins = [];
   }
 
   private coin(u: Entity, at: number) {
@@ -338,13 +368,19 @@ export class Arena {
         e.group.position.lerpVectors(e.from, e.to, Math.min(1, Math.max(0, (now - e.moveAt) / e.moveMs)));
         const hit = (now - e.hitAt) / 220;
         if (e.lunge && hit < 1) e.group.position.addScaledVector(e.lunge, Math.sin(hit * Math.PI) * 0.35);
+        if (e.ability === 'key' && now < e.abilityUntil) e.group.rotation.y = -(now - e.castAt) / 160 * 1 + Math.PI / 2;
         if (now < e.stunUntil) e.group.rotation.z = Math.sin(now / 60) * 0.1;
         else e.group.rotation.z = 0;
+      }
+      const aura = e.group.getObjectByName('aura') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
+      if (aura) {
+        aura.visible = e.hp > 0;
+        aura.material.opacity = 0.1 + 0.1 * (0.5 + 0.5 * Math.sin(now / 160));
       }
       animateFigure(e.group, now % 1e7, {
         moving: e.moveMs > 1 && now - e.moveAt < e.moveMs + 60,
         attack: (now - e.hitAt) / 380, cast: (now - e.castAt) / 700, stunned: now < e.stunUntil,
-        dancing: e.ability === 'dance' && now < e.abilityUntil, resting: e.ability === 'heal' && now < e.abilityUntil,
+        dancing: e.ability === 'dance' && now < e.abilityUntil, spinning: e.ability === 'key' && now < e.abilityUntil, resting: e.ability === 'heal' && now < e.abilityUntil,
       });
       v.copy(e.group.position).setY(e.group.position.y + 2.6 * e.group.scale.y * (e.key.startsWith('p') ? 0.55 : 1)).project(this.camera);
       e.tag.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;
@@ -364,6 +400,19 @@ export class Arena {
       s.mesh.position.y = s.from === s.to ? 2 + Math.sin(p * Math.PI) * 1.6 : 1.1;
       if (s.from === s.to) s.mesh.rotation.x = p * 25;
       else if (s.mesh instanceof THREE.Group) s.mesh.rotation.set(p * 9, p * 6, 0);
+      return true;
+    });
+    this.spins = this.spins.filter((s) => {
+      const p = (now - s.at) / s.ms;
+      if (p >= 1 || s.owner.hp <= 0) {
+        this.scene.remove(s.mesh);
+        dispose(s.mesh);
+        return false;
+      }
+      // Borgi körül kering és közben pörög, kicsit billegve.
+      const a = (now - s.at) / 160;
+      s.mesh.position.copy(s.owner.group.position).add(new THREE.Vector3(Math.cos(a) * 0.95, 1.0 + Math.sin(now / 150) * 0.08, Math.sin(a) * 0.95));
+      s.mesh.rotation.set(Math.sin(now / 180) * 0.15, -a * 2.5, 0);
       return true;
     });
     this.renderer.render(this.scene, this.camera);

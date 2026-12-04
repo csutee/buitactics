@@ -115,3 +115,8 @@ aside form { display: flex; gap: 8px; }
   .launch { width: 100%; }
   aside { flex: none; }
 }
+
+.modes { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.sandbox-launch { min-height: 68px; padding: 10px 22px; border-radius: 22px; background: #1d4a57; border: 2px solid #4f8fa0; color: #f0e6d2; display: grid; align-content: center; gap: 2px; text-align: center; }
+.sandbox-launch > b { font-size: 17px; }
+.sandbox-launch small { color: #b9d4dc; }

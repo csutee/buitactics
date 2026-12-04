@@ -8,7 +8,8 @@ export type Friend = User & {
   partyWith: string[];
 };
 export type Player = { id: number | null; name: string; bot: boolean };
-export type Match = { id: string; startedAt: number; players: Player[] };
+/** sandbox: egyszemélyes gyakorlópálya, kör és életerő nélkül. */
+export type Match = { id: string; startedAt: number; players: Player[]; sandbox?: boolean };
 export type State = {
   me: User;
   friends: Friend[];

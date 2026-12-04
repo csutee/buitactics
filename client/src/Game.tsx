@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
-  ITEMS, MAX_LEVEL, ODDS, STAR_AD, STAR_HP, UNITS, XP_NEED, interest, roundKind, roundsIn, sellValue, streakGold,
+  ITEMS, MAX_LEVEL, MOBS, ODDS, SHOP_UNITS, TRAITS, activeTraits, STAR_AD, STAR_HP, UNITS, XP_NEED, interest, roundKind, roundsIn, sellValue, streakGold,
   type GameAction, type GameView, type Unit,
 } from '../../shared/game.ts';
 import { Arena } from './Arena.ts';
@@ -30,6 +30,56 @@ function damageDealt(g: GameView, now: number) {
   return sums.sort((x, y) => y.sum - x.sum);
 }
 
+/** Bronz, ezüst, arany, mint a TFT-ben; az egyfokozatú jelleg rögtön arany, az egyedi narancs. */
+function traitLevel(id: string, tier: number) {
+  const tiers = TRAITS[id].tiers;
+  if (!tier) return 'off';
+  if (tiers[0].count === 1) return 'unique';
+  return ['bronze', 'silver', 'gold'].slice(-tiers.length)[tier - 1];
+}
+
+type Tip = { title: ReactNode; body: ReactNode; x: number; y: number };
+type ShowTip = (tip: Omit<Tip, 'x' | 'y'> | null) => (e: ReactPointerEvent) => void;
+
+/** A jelleg leírása, fokozatai (az elért kiemelve) és a hősei, mint a TFT-ben. */
+function traitTip(id: string, count: number, tier: number, have: Set<string>) {
+  const d = TRAITS[id];
+  const heroes = SHOP_UNITS.filter((u) => UNITS[u].traits?.includes(id));
+  return {
+    title: <>{d.icon} {d.name} <small>{count} egység</small></>,
+    body: (
+      <>
+        <p>{d.text}</p>
+        <ul>{d.tiers.map((x, i) => <li key={x.count} className={i < tier ? 'on' : ''}>({x.count}) {i === tier - 1 ? 'aktív' : i < tier ? 'elérve' : `még ${x.count - count}`}</li>)}</ul>
+        <p className="who">{heroes.map((u) => <span key={u} className={have.has(u) ? 'on' : ''}>{UNITS[u].name}</span>)}</p>
+      </>
+    ),
+  };
+}
+
+function TraitList({ title, units, tip }: { title?: string; units: { def: string }[]; tip: ShowTip }) {
+  const have = new Set(units.map((u) => u.def));
+  const list = activeTraits(units);
+  if (!list.length) return null;
+  return (
+    <>
+      {title && <h4>{title}</h4>}
+      {list.map((t) => {
+        const d = TRAITS[t.id];
+        return (
+          <div key={t.id} className={`trait ${traitLevel(t.id, t.tier)}`} onPointerEnter={tip(traitTip(t.id, t.count, t.tier, have))} onPointerLeave={tip(null)}>
+            <span className="hex">{d.icon}</span>
+            <span><b>{d.name}</b><small>{d.tiers.map((x) => x.count).map((c, i) => <i key={c} className={i < t.tier ? 'on' : ''}>{c}</i>)}</small></span>
+            <strong>{t.count}</strong>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+const traitIcons = (def: string) => (UNITS[def].traits ?? []).map((t) => TRAITS[t].icon).join('');
+
 export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const arena = useRef<Arena | null>(null);
@@ -38,6 +88,14 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
   const [dragged, setDragged] = useState<Unit | null>(null);
   const [item, setItem] = useState<{ i: number; x: number; y: number } | null>(null);
   const [broken, setBroken] = useState(false);
+  const [tip, setTip] = useState<Tip | null>(null);
+  // A buborék az elem jobb oldalán jelenik meg; null elrejti.
+  const showTip: ShowTip = (t) => (e) => {
+    if (!t) return setTip(null);
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ ...t, x: r.right + 8, y: r.top });
+  };
+  const [spawn, setSpawn] = useState<{ star: number; enemy: boolean }>({ star: 1, enemy: false });
 
   // A szerver friss adatát mutatjuk: az egység közben szintet léphetett vagy eltűnhetett.
   const selected = picked && picked.uid > 0 ? feed.game?.units.find((u) => u.uid === picked.uid) ?? null : picked;
@@ -84,6 +142,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (feed.game?.sandbox) return;
       const k = e.key.toLowerCase();
       if (k === 'd') act({ type: 'reroll' });
       if (k === 'f') act({ type: 'xp' });
@@ -99,6 +158,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
 
   const dragItem = (i: number) => (e: ReactPointerEvent) => {
     e.preventDefault();
+    setTip(null);
     setItem({ i, x: e.clientX, y: e.clientY });
     const move = (ev: PointerEvent) => setItem({ i, x: ev.clientX, y: ev.clientY });
     const stop = (ev: PointerEvent) => {
@@ -118,13 +178,27 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
   const faces = portraits();
   const damage = g ? damageDealt(g, Date.now() + feed.skew) : [];
   const info = selected && UNITS[selected.def];
+  const sandbox = !!g?.sandbox;
+  const planning = g?.phase === 'planning';
+  // Saját oldalra csak hős, az ellenfélére hős vagy szörny.
+  const roster = spawn.enemy ? [...MOBS, ...SHOP_UNITS] : SHOP_UNITS;
   return (
     <div className="game">
       <div className="arena" ref={host} />
       {broken && <p className="center">A játékhoz WebGL kell, de ez a böngésző nem támogatja.</p>}
       {g && me && (
         <>
-          <div className="round">
+          {sandbox ? (
+            <div className="round sandbox-bar">
+              <p><b>Gyakorlópálya</b> · {PHASE[g.phase]}</p>
+              <div className="sandbox-actions">
+                <button className="fight" disabled={!planning} onClick={() => act({ type: 'fight' })}>⚔️ Harc!</button>
+                <button disabled={!planning} onClick={() => act({ type: 'clear', enemy: false })}>Saját tábla ürítése</button>
+                <button disabled={!planning} onClick={() => act({ type: 'clear', enemy: true })}>Ellenfél ürítése</button>
+              </div>
+              {planning && <p>Rakj egységeket mindkét oldalra lent, a tárgyakat húzd rájuk, majd indítsd a harcot.</p>}
+            </div>
+          ) : <div className="round">
             <div className="steps">
               <b>{g.stage}-{g.round}</b>
               {Array.from({ length: roundsIn(g.stage) }, (_, i) => (
@@ -136,15 +210,15 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
             <p>{PHASE[g.phase]}{g.opponent && `: ${g.players[g.watching].name} – ${g.opponent}`}</p>
             {g.phase === 'carousel' && <p>Kattints a padlóra, és fuss neki annak a hősnek, akit szeretnél.</p>}
             {g.watching !== g.me && <button onClick={() => act({ type: 'watch', idx: g.me })}>Vissza a saját tábládra</button>}
-          </div>
+          </div>}
 
           {g.outcome && (
             <div className={`center ${g.outcome.won ? 'won' : 'lost'}`}>
-              {g.outcome.won ? 'Győzelem' : `Vereség, −${g.outcome.damage} életerő`}
+              {g.outcome.won ? 'Győzelem' : sandbox ? 'Vereség' : `Vereség, −${g.outcome.damage} életerő`}
             </div>
           )}
 
-          <ol className="ranking">
+          {!sandbox && <ol className="ranking">
             {[...g.players].sort((a, b) => (a.place ?? 0) - (b.place ?? 0) || b.hp - a.hp).map((p) => (
               <li key={p.idx}>
                 <button className={`${p.idx === g.me ? 'mine' : ''} ${p.place && p.place > 1 ? 'dead' : ''} ${p.idx === g.watching ? 'watched' : ''}`}
@@ -155,11 +229,17 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                 </button>
               </li>
             ))}
-          </ol>
+          </ol>}
+
+          <div className="traits" aria-label="Jellegek">
+            <TraitList units={g.units.filter((u) => u.slot >= 9)} tip={showTip} />
+            {sandbox && <TraitList title="Ellenfél" units={g.enemy} tip={showTip} />}
+          </div>
 
           <div className="items" aria-label="Tárgyak">
             {Array.from({ length: Math.max(10, g.items.length) }, (_, i) => g.items[i] ? (
-              <button key={i} className={`tile t-${g.items[i]}`} title={`${ITEMS[g.items[i]].name}: ${ITEMS[g.items[i]].text}. Húzd egy egységre.`}
+              <button key={i} className={`tile t-${g.items[i]}`} onPointerEnter={showTip({ title: <>{ITEMS[g.items[i]].icon} {ITEMS[g.items[i]].name}</>, body: <><p>{ITEMS[g.items[i]].text}</p><p className="hint">Húzd egy egységre.</p></> })}
+                onPointerLeave={showTip(null)}
                 aria-label={`${ITEMS[g.items[i]].name}: ${ITEMS[g.items[i]].text}`} onPointerDown={dragItem(i)}>{ITEMS[g.items[i]].icon}</button>
             ) : <i key={i} />)}
           </div>
@@ -174,6 +254,12 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
               ))}
             </div>
           )}
+          {tip && !item && (
+            <div className="tip" style={{ left: tip.x, top: tip.y }} role="tooltip">
+              <h4>{tip.title}</h4>
+              {tip.body}
+            </div>
+          )}
           {item && g.items[item.i] && (
             <div className={`ghost tile t-${g.items[item.i]}`} style={{ left: item.x, top: item.y }}>{ITEMS[g.items[item.i]].icon}</div>
           )}
@@ -183,13 +269,43 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
               <h3 className={`k${info.cost}`}>{info.name} {'★'.repeat(selected.star)}</h3>
               <p>{Math.round(info.hp * STAR_HP[selected.star])} életerő, {Math.round(info.ad * STAR_AD[selected.star])} sebzés, {info.armor} páncél</p>
               <p>{info.roams ? 'Nem támad' : `${info.speed} támadás/mp, ${info.range} hexa hatótáv`}{info.mana > 0 && `, ${info.mana} mana`}</p>
+              {info.traits && <p className="unit-traits">{info.traits.map((t) => <span key={t} title={TRAITS[t].text}>{TRAITS[t].icon} {TRAITS[t].name}</span>)}</p>}
               {info.text && <p><b>{info.skill}:</b> {info.text}</p>}
               {selected.items.map((it, i) => <p key={i}><span className={`tile t-${it}`}>{ITEMS[it].icon}</span> {ITEMS[it].name}: {ITEMS[it].text}</p>)}
-              {selected.uid > 0 && g.watching === g.me && <small>Eladás: {sellValue(selected.def, selected.star)} arany (E)</small>}
+              {!sandbox && selected.uid > 0 && g.watching === g.me && <small>Eladás: {sellValue(selected.def, selected.star)} arany (E)</small>}
+              {sandbox && planning && (selected.uid > 0 || g.enemy.some((u) => u.uid === selected.uid)) && (
+                <button onClick={() => { act({ type: 'remove', uid: selected.uid }); setSelected(null); }}>Eltávolítás</button>
+              )}
             </div>
           )}
 
-          {me.place === null && !g.over && g.phase !== 'carousel' && (
+          {sandbox && me.place === null && (
+            <div className="hud">
+              <div className="status">
+                <span className="side" role="group" aria-label="Melyik oldalra">
+                  <button aria-pressed={!spawn.enemy} onClick={() => setSpawn({ ...spawn, enemy: false })}>Saját oldal</button>
+                  <button aria-pressed={spawn.enemy} onClick={() => setSpawn({ ...spawn, enemy: true })}>Ellenfél</button>
+                </span>
+                <span className="stars" role="group" aria-label="Csillag">
+                  {[1, 2, 3].map((n) => <button key={n} aria-pressed={spawn.star === n} onClick={() => setSpawn({ ...spawn, star: n })}>{'★'.repeat(n)}</button>)}
+                </span>
+                {g.watching === g.me && <span className="count">Tábla {board}/{me.level} · Ellenfél {g.enemy.length}</span>}
+              </div>
+              <div className="shopbar picker">
+                {dragged ? <div className="sell">Eltávolítás</div> : roster.map((d) => (
+                  <button key={d} className={`card c${UNITS[d].cost || 1}${UNITS[d].cost ? '' : ' mob'}`} disabled={!planning} title={UNITS[d].text ?? UNITS[d].name}
+                    onClick={() => act({ type: 'spawn', def: d, star: spawn.star, enemy: spawn.enemy })}>
+                    {faces[d] && <img src={faces[d]} alt="" draggable={false} />}
+                    {traitIcons(d) && <i className="ctraits" title={(UNITS[d].traits ?? []).map((t) => TRAITS[t].name).join(', ')}>{traitIcons(d)}</i>}
+                    <small>{UNITS[d].skill ?? 'Szörny'}</small>
+                    <span><b>{UNITS[d].name}</b><b>{UNITS[d].cost ? `🪙 ${UNITS[d].cost}` : '👾'}</b></span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!sandbox && me.place === null && !g.over && g.phase !== 'carousel' && (
             <div className="hud">
               <div className="status">
                 <div className="lvl">
@@ -213,6 +329,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                       <button key={i} className={`card c${UNITS[d].cost}`} disabled={g.gold < UNITS[d].cost} title={UNITS[d].text}
                         onClick={() => act({ type: 'buy', i })}>
                         {faces[d] && <img src={faces[d]} alt="" draggable={false} />}
+                    {traitIcons(d) && <i className="ctraits" title={(UNITS[d].traits ?? []).map((t) => TRAITS[t].name).join(', ')}>{traitIcons(d)}</i>}
                         <small>{UNITS[d].skill}</small>
                         <span><b>{UNITS[d].name}</b><b>🪙 {UNITS[d].cost}</b></span>
                       </button>
@@ -223,7 +340,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
             </div>
           )}
 
-          {me.place !== null && (
+          {!sandbox && me.place !== null && (
             <div className="finish">
               <h2>{me.place}. hely</h2>
               <p>{me.place === 1 ? 'Megnyerted a meccset!' : g.over ? 'A meccs véget ért.' : 'Kiestél, de jobb oldalt tovább nézheted a többieket.'}</p>
@@ -231,7 +348,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
             </div>
           )}
           {me.place === null && (
-            <button className="quit" onClick={() => confirm('Feladod a meccset? Nem térhetsz vissza.') && onLeave()}>Feladás</button>
+            <button className="quit" onClick={() => (sandbox || confirm('Feladod a meccset? Nem térhetsz vissza.')) && onLeave()}>{sandbox ? 'Kilépés' : 'Feladás'}</button>
           )}
         </>
       )}

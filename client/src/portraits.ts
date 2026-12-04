@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SHOP_UNITS, UNITS } from '../../shared/game.ts';
+import { MOBS, SHOP_UNITS, UNITS } from '../../shared/game.ts';
 import { dispose, makeFigure } from './figures.ts';
 
 let cache: Record<string, string> | null = null;
@@ -18,7 +18,7 @@ export function portraits(): Record<string, string> {
   const camera = new THREE.PerspectiveCamera(30, 1.6, 0.1, 20);
   camera.position.set(0.5, 1.75, 3.1);
   camera.lookAt(0, 1.45, 0);
-  for (const def of [...SHOP_UNITS, 'hades']) {
+  for (const def of [...SHOP_UNITS, ...MOBS]) {
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight('#ffffff', '#5a3a80', 2.4));
     const key = new THREE.DirectionalLight('#ffe0b8', 2.8);
@@ -28,7 +28,7 @@ export function portraits(): Record<string, string> {
     scene.add(key, rim);
     const figure = makeFigure(def);
     figure.rotation.y = 0.25;
-    figure.scale.setScalar(def === 'hades' ? 1.7 : UNITS[def].range > 1 ? 1 : 0.95);
+    figure.scale.setScalar(UNITS[def].cost === 0 ? 1.5 : UNITS[def].range > 1 ? 1 : 0.95);
     scene.add(figure);
     renderer.render(scene, camera);
     cache[def] = renderer.domElement.toDataURL();

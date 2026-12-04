@@ -148,6 +148,11 @@ export function createApp(o: Options) {
       startMatches();
     },
     'queue.leave': (me) => lobby.dequeue(me),
+    'sandbox.start': (me) => {
+      const m = lobby.sandbox(me);
+      const now = Date.now();
+      games.set(m.id, { game: new Game(m.players, randomInt(2 ** 31), now, true), users: [me.id], sent: -1, seenAt: now });
+    },
     'match.leave': (me) => {
       games.get(lobby.match(me.id)?.id ?? '')?.game.leave(me.id);
       lobby.leaveMatch(me);

@@ -310,6 +310,103 @@ export function kevin(): Model {
   return s.finish();
 }
 
+/** Bui, az angoltanár, a lobbykép alapján: izmos, kék-sötétkék csíkos póló, napszemüveg, tüskés fekete haj. */
+export function bui(): Model {
+  const skin = '#e0a588', light = '#4d9fd6', navy = '#1d2f7d', hair = '#1a0f22', b = 1.2;
+  const s = human({ skin, top: light, pants: '#272b40', shoes: '#f1eff0', sleeve: 'short', bulk: b, brow: hair, hidden: true });
+  // Vízszintes sötétkék csíkok a pólón; a sugár a törzs alakját követi
+  s.part('body', [0, 0, 0]);
+  for (const [y, r] of [[0.86, 0.31], [1.02, 0.325], [1.18, 0.352], [1.31, 0.338]] as const)
+    s.add(cyl(r * b + 0.012, r * b + 0.012, 0.07, 26, ), navy, [0, y, 0], { scale: [1, 1, 0.73] });
+  s.add(torus(0.13, 0.026), navy, [0, 1.485, 0.01], { rot: flat });
+  // Rózsaszín és kék szegély az oldalán, mint a képen
+  s.add(box(0.02, 0.5, 0.02), '#ffb5d6', [0.36 * b, 1.05, 0.05]);
+  s.add(box(0.02, 0.5, 0.02), '#59c8ff', [-0.36 * b, 1.05, 0.05]);
+  for (const [name, k] of [['armL', -1], ['armR', 1]] as const) {
+    s.part(name, [0, 0, 0]);
+    const x = k * 0.35 * b;
+    // Csíkos ujj és nagy bicepsz
+    s.add(cyl(0.135 * b, 0.13 * b, 0.07, 18), navy, [x + k * 0.05, 1.2, 0.005], { rot: [0, 0, k * 0.35] });
+    s.add(sphere(0.1, 12), '#e8b394', [x + k * 0.09, 1.08, 0.08], { scale: [1, 1.2, 0.9] });
+  }
+  // Rövid, felálló fekete haj tüskés frufruval; a fülek látszanak
+  s.part('head', [0, 0, 0]);
+  s.add(new THREE.SphereGeometry(0.29, 22, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, [0, 1.87, -0.02], { scale: [1, 1.05, 1] });
+  for (let i = 0; i < 6; i++) {
+    const x = -0.19 + i * 0.076;
+    s.add(new THREE.ConeGeometry(0.06, 0.15, 8), i % 2 ? '#54243f' : hair, [x, 2.06, 0.18], { rot: [1.1, 0, x * 1.2] });
+  }
+  glasses(s, '#3a1560', '#0c0718', 0.112, 0.06);
+  s.add(box(0.36, 0.025, 0.03), '#0c0718', [0, 1.885, 0.27]);
+  // Féloldalas mosoly
+  s.add(tube([[-0.06, 1.66, 0.25], [0.01, 1.652, 0.263], [0.07, 1.672, 0.248]], 0.013, 0.013, 6), '#692040');
+  // A4-es lap a bal kezében
+  s.part('armL', [0, 0, 0]);
+  const [x, y, z] = hand(-1, b);
+  s.add(box(0.24, 0.33, 0.012), '#fbfbf6', [x, y + 0.12, z + 0.08], { rot: [-0.3, 0.3, 0] });
+  for (let i = 0; i < 4; i++) s.add(box(0.16, 0.012, 0.014), '#9aa3b5', [x, y + 0.2 - i * 0.05, z + 0.087 - i * 0.015], { rot: [-0.3, 0.3, 0] });
+  return s.finish();
+}
+
+/** Borgi: kövér, mikulásos alak, vörös hajjal és szakállal, kopaszodó fejtetővel. */
+export function borgi(): Model {
+  const skin = '#f2c1a0', red = '#c8202c', fur = '#f7f3ec', hair = '#c4521e', b = 1.32;
+  const s = human({ skin, top: red, pants: red, shoes: INK, sleeve: 'long', bulk: b, brow: hair, iris: '#4f7a3a' });
+  // Nagy pocak prémszegéllyel, öv aranycsattal
+  s.part('body', [0, 0, 0]);
+  s.add(sphere(0.44, 22), red, [0, 1.06, 0.12], { scale: [1, 0.95, 0.85] });
+  s.add(torus(0.4 * b, 0.07), fur, [0, 0.8, 0], { rot: flat, scale: [1, 0.78, 1] });
+  s.add(torus(0.43, 0.05), INK, [0, 0.98, 0.04], { rot: flat, scale: [1, 0.92, 1] });
+  s.add(box(0.16, 0.13, 0.04), GOLD, [0, 0.98, 0.43]).add(box(0.09, 0.06, 0.045), INK, [0, 0.98, 0.432]);
+  s.add(box(0.07, 0.42, 0.03), fur, [0, 1.25, 0.37], { rot: [-0.35, 0, 0] });
+  s.add(torus(0.13, 0.04), fur, [0, 1.485, 0.01], { rot: flat });
+  for (const [name, k] of [['armL', -1], ['armR', 1]] as const) {
+    s.part(name, [0, 0, 0]);
+    s.add(torus(0.085, 0.035), fur, wrist(k, b), { rot: [1.05, 0, 0] });
+  }
+  for (const [name, k] of [['legL', -1], ['legR', 1]] as const) {
+    s.part(name, [0, 0, 0]);
+    s.add(cyl(0.14, 0.14, 0.12, 16), fur, [k * 0.17 * b * 1.08, 0.24, 0]);
+  }
+  // Kopasz fejtető: csak oldalt és hátul van haj, felül pár átfésült szál
+  s.part('head', [0, 0, 0]);
+  for (const k of [-1, 1]) {
+    s.add(tube([[k * 0.25, 1.95, 0.08], [k * 0.29, 1.84, -0.08], [k * 0.2, 1.8, -0.24], [0, 1.79, -0.29]], 0.07, 0.085, 8), hair);
+    s.add(sphere(0.06, 10), '#f6a08c', [k * 0.17, 1.73, 0.22], { scale: [1, 0.6, 0.4] });
+  }
+  for (const x of [-0.06, 0.03]) s.add(tube([[x - 0.12, 2.06, 0.05], [x, 2.11, 0.0], [x + 0.13, 2.06, -0.08]], 0.012, 0.01, 6), hair);
+  s.add(sphere(0.05, 12), '#e9837a', [0, 1.77, 0.3]);
+  beard(s, hair, true, 1.4);
+  s.add(sphere(0.16, 16), hair, [0, 1.56, 0.17], { scale: [1.15, 0.9, 0.7] });
+  mouth(s, 0.02);
+  // Az óriáskulcs a kezében
+  s.part('armR', [0, 0, 0]);
+  const [x, y, z] = hand(1, b);
+  key(s, [x, y + 0.25, z + 0.05], 0.8, [0, 0, Math.PI / 2]);
+  return s.finish();
+}
+
+/** Óriási aranykulcs; a hossza a scale-lel arányos, a tengelye forgatás nélkül vízszintes. */
+export function key(s: Sculptor, at: V3, scale = 1, rot: V3 = [0, 0, 0], mythic = false) {
+  const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rot));
+  const p = (x: number, y: number): V3 => {
+    const v = new THREE.Vector3(x * scale, y * scale, 0).applyMatrix4(m);
+    return [at[0] + v.x, at[1] + v.y, at[2] + v.z];
+  };
+  const turn = (o: V3): V3 => {
+    const e = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().multiplyMatrices(m, new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...o))));
+    return [e.x, e.y, e.z];
+  };
+  s.add(torus(0.2 * scale, 0.06 * scale), GOLD, p(-0.42, 0), { rot: turn([0, 0, 0]) });
+  s.add(sphere(0.07 * scale, 10), '#e8a11e', p(-0.2, 0));
+  s.add(cyl(0.045 * scale, 0.045 * scale, 0.75 * scale, 12), GOLD, p(0.17, 0), { rot: turn([0, 0, Math.PI / 2]) });
+  for (const [x, h] of [[0.4, 0.17], [0.5, 0.12]]) s.add(box(0.07 * scale, h * scale, 0.06 * scale), GOLD, p(x, -h / 2));
+  // Mitikus kulcs: lila kő a fogantyúban, drágakövek a szár mentén
+  s.add(sphere(0.11 * scale, 14), '#a34dff', p(-0.42, 0), { scale: [1, 1, 0.55] });
+  s.add(sphere(0.035 * scale, 8), '#f3e2ff', p(-0.45, 0.04));
+  if (mythic) for (const x of [0, 0.15, 0.3]) s.add(sphere(0.04 * scale, 8), '#5ce1ff', p(x, 0));
+}
+
 /** Hádész, a Shiba Inu. */
 export function hades(): Model {
   const s = new Sculptor();

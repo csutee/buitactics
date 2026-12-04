@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SKILL, interest, roundKind, streakGold, type Unit } from '../shared/game.ts';
+import { SKILL, TRAIT_FX, UNITS, activeTraits, interest, roundKind, streakGold, type Unit } from '../shared/game.ts';
 import { simulate } from './combat.ts';
 import { Game } from './game.ts';
 
@@ -153,4 +153,158 @@ test('Aszabokristof egyszer idéz kutyát, és megerősödik', () => {
   assert.ok(b?.k === 'buff' && b.maxHp === 1200);
   assert.ok(r.events.some((e) => e.k === 'atk' && e.u === s[0].u));
   assert.ok(r.events.some((e) => e.k === 'throw' && e.look === 'bolt'));
+});
+
+test('Borgi 5 mp-ig pörgeti a kulcsát, és a körülötte állókat sebzi', () => {
+  const r = run('borgi', 2, [u('golem', 1, 12), u('golem', 1, 13), u('golem', 1, 11)], 3, 1);
+  const spin = r.events.find((e) => e.k === 'spin')!;
+  assert.ok(spin?.k === 'spin' && spin.d === SKILL.keyMs);
+  const hits = r.events.filter((e) => e.k === 'hit' && e.u === 0 && e.t > spin.t && e.t <= spin.t + spin.d);
+  assert.ok(new Set(hits.map((e) => e.t)).size >= 5, 'több ütemben sebez');
+  assert.ok(new Set(hits.map((e) => e.k === 'hit' && e.v)).size >= 2, 'több ellenfelet ér');
+  assert.ok(!r.events.some((e) => e.k === 'atk' && e.u === 0 && e.t > spin.t && e.t < spin.t + spin.d), 'közben nem üt');
+});
+
+test('gyakorlópálya: szabad lerakás, harc indítása, a táblák megmaradnak', () => {
+  const g = new Game([{ id: 1, name: 'P', bot: false }], 7, 0, true);
+  assert.equal(g.phase, 'planning');
+  g.tick(60_000);
+  assert.equal(g.phase, 'planning', 'magától nem indul harc');
+  assert.throws(() => g.act(1, { type: 'fight' }), /Mindkét oldalra/);
+  g.act(1, { type: 'spawn', def: 'borgi', star: 3, enemy: false });
+  g.act(1, { type: 'spawn', def: 'golem', star: 1, enemy: true });
+  g.act(1, { type: 'spawn', def: 'creep', star: 2, enemy: true });
+  assert.throws(() => g.act(1, { type: 'spawn', def: 'golem', star: 1, enemy: false }), /Ismeretlen/);
+  const v = g.view(1, 60_000);
+  assert.equal(v.units[0].star, 3);
+  assert.ok(v.units[0].slot >= 9, 'egyből a táblára kerül');
+  assert.equal(v.enemy.length, 2);
+  // A tárgyak nem fogynak el
+  g.act(1, { type: 'item', i: 0, uid: v.units[0].uid });
+  g.act(1, { type: 'item', i: 0, uid: v.units[0].uid });
+  assert.equal(g.view(1, 60_000).units[0].items.length, 2);
+  assert.equal(g.view(1, 60_000).items.length, 6);
+
+  g.act(1, { type: 'fight' });
+  assert.equal(g.phase, 'combat');
+  assert.ok(g.watchedBattle(1));
+  for (let t = 60_000; g.phase !== 'planning' || t === 60_000; t += 500) g.tick(t);
+  const after = g.view(1, 0);
+  assert.equal(after.units.length, 1);
+  assert.equal(after.enemy.length, 2);
+  assert.equal(after.players[0].hp, 100);
+  g.act(1, { type: 'remove', uid: after.enemy[0].uid });
+  g.act(1, { type: 'clear', enemy: false });
+  assert.deepEqual([g.view(1, 0).enemy.length, g.view(1, 0).units.length], [1, 0]);
+});
+
+test('a gyakorlópálya műveletei rendes meccsben tiltottak', () => {
+  const g = new Game(players(1, 2), 7, 0);
+  assert.throws(() => g.act(1, { type: 'spawn', def: 'borgi', star: 3, enemy: false }), /gyakorlópályán/);
+});
+
+test('jellegek: csak a tábla különböző egységei számítanak', () => {
+  const t = (units: Unit[]) => Object.fromEntries(activeTraits(units.filter((x) => x.slot >= 9)).map((x) => [x.id, [x.count, x.tier]]));
+  assert.deepEqual(t([u('kevin', 1, 9), u('kevin', 2, 10)]).celeb, [1, 0], 'két Kevin egynek számít');
+  assert.deepEqual(t([u('kevin', 1, 9), u('desh', 1, 10), u('kevin', 1, 2)]).rapsztar, [2, 1], 'a kispad nem számít');
+  const all = t([u('kevin', 1, 9), u('desh', 1, 10), u('szoboszlai', 1, 11)]);
+  assert.deepEqual(all.celeb, [3, 2]);
+  assert.deepEqual(t([u('csepszi', 1, 9)]).paksi, [1, 1], 'a Paksi pacek egyedül is él');
+});
+
+test('jellegbónusz: a Celeb (3) több életerőt ad, és a harc elején kábít', () => {
+  const foe = { units: [u('golem', 1, 12), u('golem', 1, 13)] };
+  const one = simulate({ units: [u('kevin', 1, 12)] }, foe, 1);
+  const three = simulate({ units: [u('kevin', 1, 12), u('desh', 1, 13), u('szoboszlai', 1, 30)] }, foe, 1);
+  assert.ok(three.fighters[0].maxHp > one.fighters[0].maxHp);
+  const stuns = three.events.filter((e) => e.k === 'stun' && e.t === 0);
+  assert.equal(stuns.length, TRAIT_FX.celebTargets);
+  assert.ok(!one.events.some((e) => e.k === 'stun'));
+});
+
+test('Koldus: képességenként arany, harconként legfeljebb 3', () => {
+  const r = simulate({ units: [u('kartalib', 3, 30), u('aszabo', 3, 31)] }, { units: [u('golem', 1, 12), u('golem', 1, 13)], power: 4 }, 2);
+  const casts = (id: number) => r.events.filter((e) => e.k === 'cast' && e.u === id).length;
+  const gold = (id: number) => r.events.filter((e) => e.k === 'gold' && e.u === id).length;
+  assert.ok(casts(0) > 0);
+  assert.equal(gold(0), Math.min(TRAIT_FX.koldusMax, casts(0)));
+  const solo = simulate({ units: [u('kartalib', 3, 30)] }, { units: [u('golem', 1, 12)], power: 4 }, 2);
+  assert.ok(!solo.events.some((e) => e.k === 'gold'), 'egy Koldus még nem elég');
+});
+
+test('Házas: 40% alatt egyszer visszagyógyul', () => {
+  const r = simulate({ units: [u('soki', 1, 12), u('borgi', 1, 13)] }, { units: [u('golem', 2, 12), u('golem', 2, 13)], power: 2 }, 4);
+  const big = r.events.filter((e) => e.k === 'heal' && e.n > 100);
+  assert.ok(big.length >= 1 && new Set(big.map((e) => e.u)).size === big.length, 'egységenként legfeljebb egyszer');
+});
+
+test('Paksi pacek: Csepszi másodpercenként sugároz a 2 hexán belüli ellenfelekre', () => {
+  const r = simulate({ units: [u('csepszi', 1, 12)] }, { units: [u('golem', 1, 12), u('golem', 1, 24)] }, 5);
+  const rad = r.events.filter((e) => e.k === 'hit' && e.u === 0 && e.t % TRAIT_FX.radTickMs === 0);
+  assert.ok(rad.length >= 3);
+  assert.ok(rad.every((e) => e.k === 'hit' && e.dmg === TRAIT_FX.radDamage || e.k === 'hit' && e.hp === 0));
+});
+
+test('SeeMTA: a túlélők a harc végén kocsit adnak el', () => {
+  const r = simulate({ units: [u('thommas', 3, 12), u('csepszi', 3, 13)] }, { units: [u('creep', 1, 12)] }, 4);
+  assert.equal(r.winner, 0);
+  const sold = r.events.filter((e) => e.k === 'gold' && e.t === r.duration);
+  assert.equal(sold.length, r.fighters.filter((f) => f.side === 0).length);
+});
+
+/** Egy jelleget ideiglenesen egy másik hősnek is ad, mert most még csak egy hősnek van. */
+function borrow(def: string, trait: string, run: () => void) {
+  const before = UNITS[def].traits;
+  UNITS[def].traits = [trait];
+  try { run(); } finally { UNITS[def].traits = before; }
+}
+const firstHit = (r: ReturnType<typeof simulate>, id: number) =>
+  r.events.find((e) => e.k === 'atk' && e.u === id && !e.crit) as { dmg: number } | undefined;
+
+test('A4-es lap követő lemásolja a csapat legerősebbjének sebzését', () => {
+  const team = { units: [u('soki', 1, 33), u('csepszi', 1, 12), u('borgi', 3, 13)] };
+  const foe = { units: [u('golem', 1, 12), u('golem', 1, 13)], power: 3 };
+  const plain = firstHit(simulate(team, foe, 1), 0)!.dmg;
+  borrow('soki', 'a4', () => {
+    const copied = firstHit(simulate(team, foe, 1), 0)!.dmg;
+    assert.ok(copied > plain * 2, `${copied} > 2 × ${plain}`);
+  });
+});
+
+test('Mászó a harc elején az ellenfél hátsó sorába ugrik', () => {
+  borrow('kevin', 'maszo', () => {
+    const r = simulate({ units: [u('csepszi', 1, 30), u('kevin', 1, 31)] }, { units: [u('golem', 1, 12), u('soki', 1, 33)] }, 1);
+    const jumps = r.events.filter((e) => e.k === 'move' && e.t === 0 && e.d === TRAIT_FX.maszoMs);
+    assert.equal(jumps.length, 2);
+    for (const j of jumps) assert.ok(j.k === 'move' && j.cell < 28, 'az ellenfél térfelére');
+  });
+});
+
+test('Scammer manát lop, a Discord magától is töltődik', () => {
+  borrow('csepszi', 'scammer', () => {
+    const r = simulate({ units: [u('thommas', 3, 12), u('csepszi', 3, 13)] }, { units: [u('kevin', 1, 12)] }, 1);
+    // Kevin 0 manáról sosem jut el a képességéig, ha minden ütésnél lopnak tőle.
+    assert.ok(!r.events.some((e) => e.k === 'cast' && e.u === 2));
+  });
+  borrow('soki', 'discord', () => {
+    const r = simulate({ units: [u('kartalib', 1, 30), u('soki', 1, 31)] }, { units: [u('golem', 1, 12)], power: 3 }, 1);
+    const atk = r.events.find((e) => e.k === 'atk' && e.u === 0 && e.t > 2000);
+    assert.ok(atk?.k === 'atk' && atk.mana > 10 * r.events.filter((e) => e.k === 'atk' && e.u === 0 && e.t <= atk.t).length);
+  });
+});
+
+test('Bui röpdolgozata 4 ellenfélnek szól, és aki 50% alá kerül, elkábul', () => {
+  const foes = [u('creep', 1, 12), u('creep', 1, 13), u('creep', 1, 11), u('creep', 1, 14), u('golem', 1, 10)];
+  const r = run('bui', 2, foes, 3, 1);
+  const cast = r.events.find((e) => e.k === 'cast' && e.u === 0)!;
+  const papers = r.events.filter((e) => e.k === 'throw' && e.t === cast.t);
+  assert.equal(papers.length, SKILL.quizTargets);
+  assert.ok(papers.every((e) => e.k === 'throw' && e.look === 'paper'));
+  assert.ok(r.events.some((e) => e.k === 'stun' && e.d === SKILL.quizStunMs));
+});
+
+test('Bui bekapcsolja a Debrecen és az A4-es lap követő jellegét', () => {
+  const t = Object.fromEntries(activeTraits([u('bui', 1, 9), u('soki', 1, 10), u('csepszi', 1, 11)]).map((x) => [x.id, x.tier]));
+  assert.equal(t.debrecen, 1);
+  assert.equal(t.a4, 1);
 });

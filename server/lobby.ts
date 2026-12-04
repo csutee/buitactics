@@ -122,6 +122,16 @@ export class Lobby {
     }
   }
 
+  /** Egyszemélyes gyakorlópálya azonnal, várólista nélkül. */
+  sandbox(user: User, now = Date.now()): Match {
+    const party = this.party(user);
+    if (party.members.length > 1) throw new UserError('A gyakorlópálya egyszemélyes: előbb lépj ki a csapatból.');
+    this.assertIdle(party);
+    const match: Match = { id: randomUUID(), startedAt: now, players: [{ ...user, bot: false }], sandbox: true };
+    this.matches.set(user.id, match);
+    return match;
+  }
+
   leaveMatch(user: User) {
     this.matches.delete(user.id);
   }

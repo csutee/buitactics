@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { aszabo, ball, csepszi, desh, hades, kartalib, kevin, szoboszlai, thommas } from './heroes.ts';
+import { aszabo, ball, borgi, bui, csepszi, desh, hades, kartalib, kevin, key, szoboszlai, thommas } from './heroes.ts';
 import { Sculptor, box, cyl, face, lathe, sphere, torus, tube, type Model, type PartName } from './sculpt.ts';
 
 // Figurák összerakása és mozgatása. Saját GLB modellnél a makeFigure adott ágát kell lecserélni.
@@ -11,11 +11,18 @@ function projectile(kind: string): Model {
     s.add(new THREE.SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), '#d8344b').add(sphere(0.17, 12), '#a51f35', [0, 0.01, 0.2], { scale: [0.95, 0.12, 0.95] });
   } else if (kind === 'shot-cash') {
     s.add(box(0.34, 0.12, 0.18), '#4fb667').add(box(0.08, 0.13, 0.19), '#fff3c4');
+  } else if (kind === 'shot-paper') {
+    // Röpdolgozat: A4-es lap sorokkal és piros javítással
+    s.add(box(0.42, 0.015, 0.6), '#fbfbf6');
+    for (let i = 0; i < 5; i++) s.add(box(0.3, 0.02, 0.022), '#9aa3b5', [0, 0.01, -0.2 + i * 0.09]);
+    s.add(box(0.1, 0.025, 0.1), '#d6262f', [0.12, 0.012, -0.23]);
+  } else if (kind === 'shot-key') {
+    key(s, [0, 0, 0], 1.6, [-Math.PI / 2, 0, 0], true); // laposan fekszik, így vízszintesen pörög
   } else ball(s, [0, 0, 0], kind === 'shot-bigball' ? 0.34 : 0.15);
   return s.finish();
 }
 
-const BUILDERS: Record<string, () => Model> = { soki, thommas, kartalib, csepszi, aszabo, szoboszlai, desh, kevin, hades, creep, golem };
+const BUILDERS: Record<string, () => Model> = { soki, thommas, kartalib, csepszi, aszabo, szoboszlai, desh, kevin, borgi, bui, hades, creep, golem };
 
 function soki(): Model {
   const s = new Sculptor();
@@ -194,10 +201,10 @@ export function makeFigure(kind: string, star = 1) {
   return g;
 }
 
-export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ attack: number; cast: number; stunned: boolean; dancing?: boolean; resting?: boolean };
+export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ attack: number; cast: number; stunned: boolean; dancing?: boolean; resting?: boolean; spinning?: boolean };
 
 /** Állás, séta, támadás, képesség és kábultság a testrészek forgatásával. */
-export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting }: Pose) {
+export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting, spinning }: Pose) {
   const { rig, kind, phase } = g.userData as { rig: Partial<Record<PartName, THREE.Group>>; kind: string; phase: number };
   const t = ms / 1000 + phase;
   const swing = moving && !stunned ? Math.sin(t * 13) : 0;
@@ -235,6 +242,16 @@ export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast
     armR?.rotation.set(-2.5 + beat * 0.6, 0, 0.35);
     legL?.rotation.set(Math.max(0, beat) * -0.8, 0, 0);
     legR?.rotation.set(Math.max(0, -beat) * -0.8, 0, 0);
+  }
+  if (spinning) {
+    // Kinyújtott karral pörgeti a kulcsot; az egész alakot az Arena forgatja.
+    armR?.rotation.set(-1.4, 0, 1.2);
+    armL?.rotation.set(-0.4, 0, -0.9);
+  }
+  if (kind === 'bui' && spell && !stunned) {
+    // Képességnél kitárt karral befeszít, mint a lobbyképen
+    armL?.rotation.set(-0.3, 0, -1.6 * spell);
+    armR?.rotation.set(-0.3, 0, 1.6 * spell);
   }
   if (resting) {
     legL?.rotation.set(-0.25, 0, -0.1);

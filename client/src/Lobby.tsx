@@ -56,7 +56,14 @@ export function Home({ state, act, skew }: Props) {
       </section>
 
       <div className="bottom">
-        <PlayButton state={state} act={act} skew={skew} />
+        <div className="modes">
+          <PlayButton state={state} act={act} skew={skew} />
+          <button className="sandbox-launch" disabled={!!state.queue || party.members.length > 1}
+            title={party.members.length > 1 ? 'Egyedül indítható: lépj ki a csapatból.' : 'Bármelyik egység és szörny kipróbálása, körök nélkül'}
+            onClick={() => act('sandbox.start')}>
+            <b>Gyakorlópálya</b><small>Egységek kipróbálása egyedül</small>
+          </button>
+        </div>
           <section className="party" aria-label="Lobby">
             <h3>
               Lobby <span>{party.members.length}/8</span>

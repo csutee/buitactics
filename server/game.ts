@@ -1,6 +1,6 @@
 import {
   BENCH, COLS, ITEMS, MAX_LEVEL, ODDS, PLANNING_MS, POOL, ROWS, SHOP_UNITS, STAGE_DAMAGE, UNITS, XP_NEED,
-  interest, roundKind, roundsIn, sellValue, streakGold,
+  MOBS, activeTraits, interest, roundKind, roundsIn, sellValue, streakGold,
   type Battle, type CarouselView, type GameAction, type GameView, type Unit,
 } from '../shared/game.ts';
 import type { Player } from '../shared/types.ts';
@@ -14,6 +14,7 @@ type Seat = {
   watching: number; lastOpponent: number;
   battle: Battle | null; side: 0 | 1; opponent: string | null; paid: number;
   outcome: { won: boolean; damage: number } | null;
+  enemy: Unit[]; // csak a gyakorlópályán
 };
 type Walker = { seat: Seat; x: number; z: number; tx: number; tz: number; freeAt: number; aim: number; done: boolean };
 type Offer = { def: string; item: string; taken: number | null; x: number; z: number };
@@ -38,15 +39,25 @@ export class Game {
   private walkers: Walker[] = [];
   private offers: Offer[] = [];
   private lastTick = 0;
+  /** Gyakorlópálya: egy játékos, bármilyen egység és tárgy, a harcot ő indítja, és a táblák megmaradnak. */
+  readonly sandbox: boolean;
 
-  constructor(players: Player[], seed: number, now: number) {
+  constructor(players: Player[], seed: number, now: number, sandbox = false) {
     this.rand = rng(seed);
+    this.sandbox = sandbox;
     this.seats = players.map((p, idx) => ({
       idx, userId: p.id, name: p.name, bot: p.bot, hp: 100, gold: 0, level: 1, xp: 0, streak: 0, place: null,
       units: [], items: [], shop: [null, null, null, null, null], locked: false, watching: idx, lastOpponent: -1,
-      battle: null, side: 0, opponent: null, paid: 0, outcome: null,
+      battle: null, side: 0, opponent: null, paid: 0, outcome: null, enemy: [],
     }));
-    this.nextRound(now);
+    if (!sandbox) {
+      this.nextRound(now);
+      return;
+    }
+    const s = this.seats[0];
+    Object.assign(s, { level: MAX_LEVEL, items: [...ITEM_IDS] });
+    this.round = 1;
+    this.setPhase('planning', now, 0);
   }
 
   private int(n: number) { return Math.floor(this.rand() * n); }
@@ -93,6 +104,18 @@ export class Game {
     if (this.phase === 'combat') this.payCoins(now);
     this.lastTick = now;
     if (now < this.endsAt) return;
+    if (this.sandbox) {
+      // Nincs következő kör: a harc után visszaáll az előkészület, és a táblák ugyanazok maradnak.
+      if (this.phase === 'combat') {
+        const s = this.seats[0];
+        s.outcome = { won: s.battle!.winner === 0, damage: 0 };
+        this.setPhase('result', now, 2500);
+      } else if (this.phase === 'result') {
+        Object.assign(this.seats[0], { battle: null, outcome: null, opponent: null });
+        this.setPhase('planning', now, 0);
+      }
+      return;
+    }
     if (this.phase === 'carousel') { this.endCarousel(); this.nextRound(now); }
     else if (this.phase === 'planning') this.startCombat(now);
     else if (this.phase === 'combat') this.endCombat(now);
@@ -205,6 +228,43 @@ export class Game {
   leave(userId: number) {
     const s = this.seats.find((x) => x.userId === userId);
     if (s) this.eliminate(s);
+  }
+
+  // ---------- gyakorlópálya ----------
+
+  private sandboxAct(s: Seat, a: GameAction) {
+    if (a.type === 'fight') {
+      if (this.fighting()) return;
+      if (!this.onBoard(s).length || !s.enemy.length) throw new UserError('Mindkét oldalra tegyél legalább egy egységet.');
+      const battle: Battle = { id: this.nextId++, startAt: this.lastTick + 1000, ...simulate(s, { units: s.enemy }, this.int(2 ** 31)) };
+      Object.assign(s, { battle, side: 0, opponent: 'Gyakorló ellenfél', paid: 0 });
+      this.setPhase('combat', this.lastTick, 1500 + battle.duration);
+      return;
+    }
+    if (this.fighting()) throw new UserError('Harc közben a tábla nem változtatható.');
+    if (a.type === 'spawn') {
+      if (!UNITS[a.def] || (!a.enemy && UNITS[a.def].cost === 0) || (a.enemy && UNITS[a.def].cost === 0 && !MOBS.includes(a.def)))
+        throw new UserError('Ismeretlen egység.');
+      const star = Math.min(3, Math.max(1, Math.floor(a.star) || 1));
+      if (a.enemy) {
+        const u: Unit = { uid: -this.nextId++, def: a.def, star, items: [], slot: -1 };
+        const slot = this.goodSlot(s.enemy, u);
+        if (slot < 0) throw new UserError('Megtelt az ellenfél oldala.');
+        s.enemy.push({ ...u, slot });
+        return;
+      }
+      const u: Unit = { uid: this.nextId++, def: a.def, star, items: [], slot: -1 };
+      const board = this.onBoard(s).length < s.level ? this.goodSlot(s.units, u) : -1;
+      u.slot = board >= 0 ? board : this.freeBench(s);
+      if (u.slot < 0) throw new UserError('Nincs több hely: a tábla és a kispad is tele van.');
+      s.units.push(u);
+    } else if (a.type === 'remove') {
+      s.enemy = s.enemy.filter((u) => u.uid !== a.uid);
+      s.units = s.units.filter((u) => u.uid !== a.uid);
+    } else if (a.type === 'clear') {
+      if (a.enemy) s.enemy = [];
+      else s.units = [];
+    }
   }
 
   // ---------- carousel ----------
@@ -362,6 +422,7 @@ export class Game {
 
   private sell(s: Seat, u: Unit) {
     if (this.fighting() && u.slot >= BENCH) throw new UserError('Harcoló egységet nem adhatsz el.');
+    if (this.sandbox) { s.units = s.units.filter((x) => x !== u); return; }
     s.gold += sellValue(u.def, u.star);
     s.items.push(...u.items);
     s.units = s.units.filter((x) => x !== u);
@@ -372,22 +433,27 @@ export class Game {
     if (!s.items[i]) return;
     if (this.fighting() && u.slot >= BENCH) throw new UserError('Harc közben csak a kispadra adhatsz tárgyat.');
     if (u.items.length >= 3) throw new UserError('Egy egységnél legfeljebb 3 tárgy lehet.');
-    u.items.push(...s.items.splice(i, 1));
+    // A gyakorlópályán a tárgyak nem fogynak el.
+    u.items.push(...(this.sandbox ? [s.items[i]] : s.items.splice(i, 1)));
   }
 
   /** Ahogy a TFT-ben: az üres helyekre a kör végén beugranak a kispadosok. */
   private fillBoard(s: Seat) {
     const bench = s.units.filter((u) => u.slot < BENCH).sort((a, b) => b.star - a.star);
-    for (const u of bench.slice(0, Math.max(0, s.level - this.onBoard(s).length))) u.slot = this.goodSlot(s, u);
+    for (const u of bench.slice(0, Math.max(0, s.level - this.onBoard(s).length))) {
+      const slot = this.goodSlot(s.units, u);
+      if (slot >= 0) u.slot = slot;
+    }
   }
 
-  private goodSlot(s: Seat, u: Unit) {
+  /** A tábla első szabad helye: közelharcos elöl, távolsági hátul. -1, ha tele van. */
+  private goodSlot(units: Unit[], u: Unit) {
     const rows = UNITS[u.def].range > 1 ? [3, 2, 1, 0] : [0, 1, 2, 3];
     for (const r of rows) for (const c of [3, 2, 4, 1, 5, 0, 6]) {
       const slot = BENCH + r * COLS + c;
-      if (!s.units.some((x) => x.slot === slot)) return slot;
+      if (!units.some((x) => x.slot === slot)) return slot;
     }
-    return u.slot;
+    return -1;
   }
 
   private playBot(s: Seat) {
@@ -399,11 +465,14 @@ export class Game {
     while (s.gold >= reserve + 4 && s.level < Math.min(MAX_LEVEL, this.stage + 3)) { s.gold -= 4; this.addXp(s, 4); }
     while (s.gold >= reserve + 4 && this.freeBench(s) >= 0) { s.gold -= 2; this.roll(s); buyAll(); }
     // A legerősebb egységek kerülnek a táblára; a többletet a kispad végéről eladja.
-    const strong = [...s.units].sort((a, b) => b.star - a.star || b.items.length - a.items.length);
+    // Azonos csillagnál az a jobb, amelyik több jellegben osztozik a többiekkel.
+    const shared = new Map(activeTraits(s.units).map((t) => [t.id, t.count]));
+    const synergy = (u: Unit) => (UNITS[u.def].traits ?? []).reduce((n, t) => n + (shared.get(t) ?? 0) - 1, 0);
+    const strong = [...s.units].sort((a, b) => b.star - a.star || synergy(b) - synergy(a) || b.items.length - a.items.length);
     s.units = strong.slice(0, s.level + BENCH - 2);
     for (const u of strong.slice(s.level + BENCH - 2)) { s.gold += sellValue(u.def, u.star); s.items.push(...u.items); this.giveBack(u); }
     s.units.forEach((u) => { u.slot = -1; });
-    s.units.forEach((u, i) => { u.slot = i < s.level ? this.goodSlot(s, u) : i - s.level; });
+    s.units.forEach((u, i) => { u.slot = i < s.level ? this.goodSlot(s.units, u) : i - s.level; });
     for (const u of s.units) while (s.items.length && u.items.length < 3) u.items.push(s.items.pop()!);
   }
 
@@ -424,7 +493,17 @@ export class Game {
       w.tz = a.z * k;
       return;
     }
+    const sandboxOnly = a.type === 'spawn' || a.type === 'remove' || a.type === 'clear' || a.type === 'fight';
+    if (sandboxOnly && !this.sandbox) throw new UserError('Ez csak a gyakorlópályán érhető el.');
     if (this.phase === 'carousel') throw new UserError('Előbb válassz a carouselről.');
+    if (this.sandbox) {
+      if (a.type === 'buy' || a.type === 'reroll' || a.type === 'xp' || a.type === 'lock') return;
+      if (sandboxOnly) {
+        this.sandboxAct(s, a);
+        this.version++;
+        return;
+      }
+    }
     const unit = 'uid' in a ? s.units.find((u) => u.uid === a.uid) : undefined;
     if (a.type === 'buy') this.buy(s, a.i);
     else if (a.type === 'lock') s.locked = !s.locked;
@@ -464,6 +543,7 @@ export class Game {
       battleId: battle?.id ?? null, battleSide: w.side, opponent: battle ? w.opponent : null,
       outcome: this.phase === 'result' ? w.outcome : null,
       over: this.over,
+      sandbox: this.sandbox, enemy: this.sandbox ? s.enemy : [],
     };
   }
 }
