@@ -175,3 +175,9 @@ aside form { display: flex; gap: 8px; }
 .modes { max-width: 660px; }
 .modes .mode { flex: 0 0 100%; margin-bottom: -4px; }
 .modes .mode button { flex: 0 0 166px; }
+
+/* Rövid felirat a pálya közepén (pl. megjött apuci) */
+.arena-flash { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); z-index: 5; pointer-events: none;
+  font: 800 28px/1 system-ui, sans-serif; color: #ffe08a; text-shadow: 0 2px 0 #1c0d26, 0 0 16px #ff4fa8; white-space: nowrap;
+  animation: arena-flash 2.2s ease-out forwards; }
+@keyframes arena-flash { 0% { opacity: 0; transform: translateX(-50%) scale(0.7); } 15% { opacity: 1; transform: translateX(-50%) scale(1.05); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) translateY(-20px); } }

@@ -15,7 +15,7 @@ export type UnitDef = {
   roams?: boolean; // nem támad, hanem járkál
   traits?: string[];
 };
-export type Ability = 'charm' | 'coin' | 'caps' | 'heal' | 'hades' | 'kick' | 'dance' | 'key' | 'quiz';
+export type Ability = 'charm' | 'coin' | 'caps' | 'heal' | 'hades' | 'kick' | 'dance' | 'key' | 'quiz' | 'aim' | 'wave';
 
 export const UNITS: Record<string, UnitDef> = {
   soki: {
@@ -43,7 +43,7 @@ export const UNITS: Record<string, UnitDef> = {
     text: '2 mp alatt 330/520/950 életerőt gyógyul. Közben nem üt, de őt üthetik.',
   },
   desh: {
-    name: 'DESH', cost: 3, hp: 900, ad: 0, speed: 0, range: 1, armor: 35, mana: 0, roams: true, skill: 'Kukatologatás', traits: ['rapsztar', 'celeb'],
+    name: 'DESH', cost: 3, hp: 900, ad: 0, speed: 0, range: 1, armor: 35, mana: 0, roams: true, skill: 'Kukatologatás', traits: ['rapsztar', 'celeb', 'suv'],
     text: 'Folyamatosan járkál a zöld kukával. Akin átmegy, annak 30/46/105-öt sebez, és a 60%-át visszagyógyítja. Minél kevesebb az életereje, annál gyorsabb.',
   },
   bui: {
@@ -57,6 +57,14 @@ export const UNITS: Record<string, UnitDef> = {
   aszabo: {
     name: 'Aszabokristof', cost: 5, hp: 900, ad: 65, speed: 0.8, range: 4, armor: 40, mana: 50, ability: 'hades', skill: 'Hádész', traits: ['koldus', 'casino'],
     text: 'Először megidézi Hádészt, a Shiba Inut, és +40/60/200% sebzést és képességerőt, valamint 300/500/1500 életerőt kap. Utána 220/330/1200 sebzésű lövedéket küld.',
+  },
+  aqua: {
+    name: 'Aqua', cost: 4, hp: 800, ad: 60, speed: 0.75, range: 4, armor: 30, mana: 70, ability: 'wave', skill: 'Hullám', traits: ['gorcs', 'gazdag'],
+    text: 'Hatalmas hullámot küld a célpontja felé: a sávjában mindenkinek 280/420/1100 sebzést okoz, 2 hexányit elsodorja és 1 mp-re elkábítja.',
+  },
+  gmar: {
+    name: 'Gmar', cost: 5, hp: 1000, ad: 70, speed: 0.75, range: 3, armor: 45, mana: 80, ability: 'aim', skill: 'Aim Assist', traits: ['suv', 'gazdag'],
+    text: 'Bekapcsolja a kontrolleren az aim assistet: célkeresztet rak az 5 legközelebbi ellenfélre, aztán sorban végiglő rajtuk, mindegyiknek 300/450/1600 sebzéssel.',
   },
   hades: { name: 'Hádész', cost: 0, hp: 650, ad: 60, speed: 0.9, range: 1, armor: 30, mana: 0 },
   creep: { name: 'Pince Patkány', cost: 0, hp: 250, ad: 20, speed: 0.6, range: 1, armor: 10, mana: 0 },
@@ -121,6 +129,18 @@ export const TRAITS: Record<string, TraitDef> = {
     name: 'Raid leader', icon: '📯', text: 'Osztja az észt és a feladatokat: az egész csapat +10% sebzést, +10 páncélt és +10 kezdő manát kap.',
     tiers: [{ count: 2, team: { ad: 0.1, armor: 10, mana: 10 } }],
   },
+  gazdag: {
+    name: 'Gazdaggyerek', icon: '💸', text: 'Apuci pénze: (1) egyedül harc közben 15 másodpercenként 1 aranyat dob. (2) Behívják apukájukat, aki drága autójával végighajt az ellenfeleken: 350 sebzés és 1 mp kábulás mindenkinek, akit elüt.',
+    tiers: [{ count: 1 }, { count: 2 }],
+  },
+  suv: {
+    name: 'SUV', icon: '🚙', text: 'Nagy, nehéz terepjáró: +250 életerő és +25 páncél.',
+    tiers: [{ count: 2, members: { hp: 250, armor: 25 } }],
+  },
+  gorcs: {
+    name: 'Görcs', icon: '😖', text: 'Görcsös kattintgatás: +30% támadási sebesség és +15 kezdő mana.',
+    tiers: [{ count: 2, members: { speed: 0.3, mana: 15 } }],
+  },
   discord: {
     name: 'Discord', icon: '🎧', text: 'Egész nap online: a Discordosok harc közben másodpercenként +4 manát kapnak.',
     tiers: [{ count: 2 }],
@@ -136,6 +156,9 @@ export const TRAIT_FX = {
   casinoJackpot: 0.15, casinoBust: 0.1,
   scamMana: 10,
   discordMana: 4,
+  gazdagGoldMs: 15_000,
+  /** Apuci autója: ennyi ms-nál indul, és hexánként ennyi ms alatt halad (lassan, hogy látszódjon). */
+  carAt: 5000, carStepMs: 320, carDamage: 350, carStunMs: 1000,
   radTickMs: 1000, radDamage: 35, radRange: 2,
 };
 export type ActiveTrait = { id: string; count: number; /** az elért fokozat, 0: még nincs */ tier: number };
@@ -163,6 +186,8 @@ export const SKILL = {
   deshLeech: [0, 30, 46, 105], deshHeal: 0.6, deshStep: [150, 500], // ms/hexa kevés, illetve teli életerőnél
   quizDamage: [0, 170, 260, 520], quizTargets: 4, quizFail: 0.5, quizStunMs: 1500,
   keyMs: 5000, keyTickMs: 500, keyDamage: [0, 360, 540, 1600], // a teljes sebzés ellenfelenként
+  waveDamage: [0, 280, 420, 1100], waveLength: 9, waveWidth: 0.8, waveStepMs: 220, waveCastMs: 900, wavePush: 2, wavePushMs: 450, waveStunMs: 1000,
+  aimDamage: [0, 300, 450, 1600], aimTargets: 5, aimMarkMs: 1200, aimGapMs: 350, aimFlyMs: 150,
   hadesBuff: [0, 0.4, 0.6, 2], hadesHp: [0, 300, 500, 1500], boltDamage: [0, 220, 330, 1200],
 };
 export const STAR_HP = [0, 1, 1.8, 3.24];
@@ -209,11 +234,18 @@ export type Fighter = {
   hp: number; maxHp: number; mana: number; maxMana: number;
   summoned?: boolean; // csak a 'spawn' eseménytől látszik
 };
+export type ThrowLook = 'charm' | 'cap' | 'bigball' | 'bolt' | 'paper' | 'aim';
 export type BattleEvent =
   | { t: number; k: 'move'; u: number; cell: number; d: number }
   | { t: number; k: 'atk'; u: number; v: number; hp: number; mana: number; crit: boolean; dmg: number }
   | { t: number; k: 'cast'; u: number; d: number; ability: Ability }
-  | { t: number; k: 'throw'; u: number; v: number; d: number; look: 'charm' | 'cap' | 'bigball' | 'bolt' | 'paper' }
+  | { t: number; k: 'throw'; u: number; v: number; d: number; look: ThrowLook }
+  /** Aim Assist célkereszt az ellenfélen */
+  | { t: number; k: 'mark'; u: number; v: number; d: number }
+  /** Aqua hulláma: a cellától a célpont felé söpör végig d ms alatt */
+  | { t: number; k: 'wave'; u: number; cell: number; to: number; d: number }
+  /** Apuci autója: a pálya szélétől a cellákon át halad, hexánként step ms alatt, aztán kimegy. */
+  | { t: number; k: 'car'; u: number; side: 0 | 1; path: number[]; step: number }
   | { t: number; k: 'spin'; u: number; cell: number; d: number }
   | { t: number; k: 'hit'; u: number; v: number; hp: number; dmg: number }
   | { t: number; k: 'heal'; u: number; hp: number; n: number }

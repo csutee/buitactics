@@ -436,3 +436,115 @@ export function hades(): Model {
   }
   return s.finish();
 }
+
+/** Kontroller: két markolat, gombok, analóg karok. A közepe az at pont, laposan fekszik. */
+export function controller(s: Sculptor, at: V3, scale = 1) {
+  const [x, y, z] = at;
+  const c = (dx: number, dy: number, dz: number): V3 => [x + dx * scale, y + dy * scale, z + dz * scale];
+  s.add(box(0.36 * scale, 0.07 * scale, 0.15 * scale), '#2b2d36', c(0, 0, 0));
+  for (const k of [-1, 1]) {
+    s.add(sphere(0.1 * scale, 12), '#2b2d36', c(k * 0.17, 0, 0.06), { scale: [0.85, 0.5, 1.2] });
+    s.add(cyl(0.03 * scale, 0.03 * scale, 0.04 * scale, 10), INK, c(k * 0.08, 0.05, 0.03));
+  }
+  for (const [dx, dz, col] of [[0.14, -0.03, '#4fd06b'], [0.18, 0.01, '#e84a4a'], [0.1, 0.01, '#4a8ee8'], [0.14, 0.05, '#f0d24a']] as const)
+    s.add(sphere(0.018 * scale, 8), col, c(dx, 0.045, dz));
+  s.add(box(0.08 * scale, 0.02 * scale, 0.025 * scale), '#9aa3b5', c(-0.14, 0.045, 0.01));
+  s.add(box(0.025 * scale, 0.02 * scale, 0.08 * scale), '#9aa3b5', c(-0.14, 0.045, 0.01));
+}
+
+/** Számítógépes egér kábellel. */
+export function mouse(s: Sculptor, at: V3, scale = 1, cable = true) {
+  const [x, y, z] = at;
+  s.add(sphere(0.1 * scale, 14), '#e9ecf2', [x, y, z], { scale: [0.75, 0.45, 1.15] });
+  s.add(box(0.008 * scale, 0.02 * scale, 0.08 * scale), '#8b93a3', [x, y + 0.04 * scale, z - 0.05 * scale]);
+  s.add(sphere(0.018 * scale, 8), '#3fd2ff', [x, y + 0.04 * scale, z - 0.06 * scale]);
+  if (cable) s.add(tube([[x, y, z - 0.11 * scale], [x + 0.05 * scale, y + 0.02, z - 0.25 * scale], [x - 0.04 * scale, y + 0.05, z - 0.4 * scale]], 0.012 * scale, 0.012 * scale, 6), INK);
+}
+
+/** Gmar: magas, kapucnis gamer, fejhallgatóval és kontrollerrel. */
+export function gmar(): Model {
+  const skin = '#e8b590', hair = '#3a2418', hoodie = '#2f3f5c';
+  // Vékony alkat; a magasságot a figures.ts adja nagyobb méretezéssel
+  const s = human({ skin, top: hoodie, pants: '#1c1f28', shoes: '#f1eff0', sleeve: 'long', bulk: 0.78, brow: hair, iris: '#4b6b3a' });
+  s.part('body', [0, 0, 0]);
+  // Kapucni hátul és zseb elöl, zsinórokkal
+  s.add(sphere(0.2, 16), '#263450', [0, 1.5, -0.17], { scale: [1.2, 0.6, 0.8] });
+  s.add(box(0.28, 0.14, 0.04), '#263450', [0, 1.0, 0.2], { rot: [-0.15, 0, 0] });
+  for (const k of [-1, 1]) s.add(tube([[k * 0.07, 1.48, 0.13], [k * 0.08, 1.3, 0.25]], 0.012, 0.012, 6), '#e9e9ef');
+  s.add(box(0.18, 0.08, 0.02), '#ff4fa8', [0, 1.28, 0.21], { rot: [-0.2, 0, 0] });
+  s.part('head', [0, 0, 0]);
+  s.add(sphere(0.29, 22), hair, [0, 1.93, -0.03], { scale: [0.97, 0.8, 0.97] });
+  s.add(tube([[-0.2, 2.03, 0.17], [0, 2.08, 0.22], [0.2, 2.03, 0.17]], 0.06, 0.05, 8), hair);
+  // Fejhallgató
+  s.add(tube([[-0.3, 1.86, 0], [-0.25, 2.12, 0], [0, 2.22, 0], [0.25, 2.12, 0], [0.3, 1.86, 0]], 0.03, 0.03, 8), INK);
+  for (const k of [-1, 1]) {
+    s.add(cyl(0.1, 0.1, 0.08, 16), INK, [k * 0.3, 1.84, 0], { rot: [0, 0, Math.PI / 2] });
+    s.add(cyl(0.065, 0.065, 0.085, 14), '#3fd2ff', [k * 0.305, 1.84, 0], { rot: [0, 0, Math.PI / 2] });
+  }
+  s.add(tube([[-0.31, 1.78, 0.05], [-0.2, 1.68, 0.2], [-0.08, 1.67, 0.26]], 0.012, 0.012, 6), INK).add(sphere(0.025, 8), INK, [-0.08, 1.67, 0.26]);
+  mouth(s, -0.01);
+  s.part('armR', [0, 0, 0]);
+  const [x, y, z] = hand(1, 0.78);
+  controller(s, [x - 0.08, y + 0.02, z + 0.08], 0.9);
+  return s.finish();
+}
+
+/** Aqua: brokkolihaj, kockás ing, kezében egér, és víz kering körülötte. */
+export function aqua(): Model {
+  const skin = '#f2c3a2', hair = '#4a2c1c';
+  const s = human({ skin, top: '#2fa3a8', pants: '#2a2f45', shoes: '#ffffff', sleeve: 'short', brow: hair, iris: '#2f7fd0' });
+  s.part('body', [0, 0, 0]);
+  s.add(box(0.12, 0.08, 0.02), '#ffffff', [0, 1.2, 0.25], { rot: [-0.1, 0, 0] });
+  s.add(sphere(0.035, 8), '#3fd2ff', [0, 1.2, 0.265]);
+  // Brokkolihaj: rövidre nyírt oldal, felül dús göndör kupac
+  s.part('head', [0, 0, 0]);
+  s.add(sphere(0.285, 22), hair, [0, 1.86, -0.04], { scale: [0.98, 0.85, 0.96] });
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.4, r = 0.06 + (i % 5) * 0.045;
+    s.add(sphere(0.085 + (i % 3) * 0.015, 10), i % 4 ? hair : '#5d3a26', [Math.cos(a) * r, 2.08 + (i % 4) * 0.035 - r * 0.25, Math.sin(a) * r * 0.9 + 0.02]);
+  }
+  for (const x of [-0.17, -0.06, 0.06, 0.17]) s.add(sphere(0.075, 10), hair, [x, 2.0, 0.19]);
+  mouth(s, 0.01);
+  s.part('armR', [0, 0, 0]);
+  const [x, y, z] = hand(1);
+  mouse(s, [x, y + 0.02, z + 0.1], 1);
+  // Körülötte keringő víz: hullámzó gyűrű, cseppek és buborékok (a figures.ts forgatja)
+  s.part('prop', [0, 0, 0]);
+  const ring = new THREE.CatmullRomCurve3(Array.from({ length: 24 }, (_, i) => {
+    const a = (i / 24) * Math.PI * 2;
+    return new THREE.Vector3(Math.cos(a) * 0.62, 0.55 + Math.sin(a * 3) * 0.12, Math.sin(a) * 0.62);
+  }), true);
+  for (const p of ring.getSpacedPoints(60)) s.add(sphere(0.045, 8), '#4fc3ff', [p.x, p.y, p.z]);
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.05;
+    s.add(sphere(0.07, 10), i % 2 ? '#9fe6ff' : '#2a8fe0', [Math.cos(a) * 0.72, 1.0 + (i % 3) * 0.25, Math.sin(a) * 0.72], { scale: [0.8, 1.15, 0.8] });
+  }
+  return s.finish();
+}
+
+/** Apuci drága kabriója, sofőrrel; az orra a +z irányba néz. */
+export function car(): Model {
+  const s = new Sculptor().part('body', [0, 0, 0]);
+  const paint = '#c8102e', dark = '#121218';
+  s.add(box(1.0, 0.32, 2.1), paint, [0, 0.38, 0]);
+  s.add(box(0.98, 0.1, 0.6), paint, [0, 0.55, 0.7], { rot: [0.08, 0, 0] });
+  // Kabrió: szélvédő és bőrülések
+  s.add(box(0.9, 0.3, 0.04), '#9fd8ff', [0, 0.7, 0.38], { rot: [-0.45, 0, 0] });
+  for (const k of [-1, 1]) s.add(box(0.34, 0.4, 0.1), '#e8dcc0', [k * 0.2, 0.7, -0.25]);
+  for (const k of [-1, 1]) {
+    s.add(box(0.2, 0.08, 0.02), '#fff6c4', [k * 0.33, 0.45, 1.06]);
+    s.add(box(0.2, 0.07, 0.02), '#ff3030', [k * 0.33, 0.45, -1.06]);
+    for (const zz of [-0.65, 0.65]) {
+      s.add(cyl(0.2, 0.2, 0.14, 18), dark, [k * 0.5, 0.2, zz], { rot: [0, 0, Math.PI / 2] });
+      s.add(cyl(0.11, 0.11, 0.15, 12), SILVER, [k * 0.5, 0.2, zz], { rot: [0, 0, Math.PI / 2] });
+    }
+  }
+  s.add(box(0.5, 0.12, 0.03), SILVER, [0, 0.32, 1.06]);
+  s.add(sphere(0.06, 10), GOLD, [0, 0.58, 1.0]);
+  // Apuci a volánnál: napszemüveg, ősz halánték
+  s.add(sphere(0.17, 16), '#e9b996', [-0.2, 0.98, 0.05]);
+  s.add(sphere(0.17, 16), '#8d8d96', [-0.2, 1.03, 0.0], { scale: [1.02, 0.7, 1.02] });
+  s.add(box(0.24, 0.05, 0.03), dark, [-0.2, 1.0, 0.2]);
+  s.add(torus(0.12, 0.02), dark, [-0.2, 0.82, 0.3], { rot: [0.9, 0, 0] });
+  return s.finish();
+}

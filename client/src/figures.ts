@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { aszabo, ball, borgi, bui, csepszi, desh, hades, kartalib, kevin, key, szoboszlai, thommas } from './heroes.ts';
+import { aqua, aszabo, ball, borgi, bui, car, csepszi, desh, gmar, hades, kartalib, kevin, key, szoboszlai, thommas } from './heroes.ts';
 import { Sculptor, box, cyl, face, lathe, sphere, torus, tube, type Model, type PartName } from './sculpt.ts';
 
 // Figurák összerakása és mozgatása. Saját GLB modellnél a makeFigure adott ágát kell lecserélni.
@@ -22,7 +22,7 @@ function projectile(kind: string): Model {
   return s.finish();
 }
 
-const BUILDERS: Record<string, () => Model> = { soki, thommas, kartalib, csepszi, aszabo, szoboszlai, desh, kevin, borgi, bui, hades, creep, golem };
+const BUILDERS: Record<string, () => Model> = { soki, thommas, kartalib, csepszi, aszabo, szoboszlai, desh, kevin, borgi, bui, gmar, aqua, car, hades, creep, golem };
 
 function soki(): Model {
   const s = new Sculptor();
@@ -197,7 +197,8 @@ export function makeFigure(kind: string, star = 1) {
     g.add(ring);
   }
   g.userData = { rig, kind, phase: g.id * 1.3 };
-  g.scale.setScalar([1, 0.9, 1.05, 1.25][star]);
+  // Gmar magasabb a többieknél
+  g.scale.setScalar([1, 0.9, 1.05, 1.25][star] * (kind === 'gmar' ? 1.3 : 1));
   return g;
 }
 
@@ -228,6 +229,8 @@ export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast
     armR.rotation.set(-0.45 - swing * 0.04, -0.2, 0);
     prop?.rotation.set(0, 0, swing * 0.03);
   }
+  // Aqua körül kering a víz
+  if (kind === 'aqua' && prop) prop.rotation.set(0, t * 1.6, 0);
   if (kind === 'szoboszlai' && !stunned) {
     legR?.rotation.set(-swing * 0.7 - (hit + spell) * 1.3, 0, 0);
     armR?.rotation.set(swing * 0.6 + hit * 0.7, 0, 0.1 + hit * 0.5);

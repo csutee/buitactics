@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  BENCH, COLS, ITEMS, STAR_HP, UNITS, interest,
+  BENCH, COLS, ITEMS, SKILL, STAR_HP, UNITS, interest,
   type Battle, type BattleEvent, type CarouselView, type GameView, type PlayerView, type Unit,
 } from '../../shared/game.ts';
 import { animateFigure, dispose, makeFigure } from './figures.ts';
@@ -29,6 +29,9 @@ type Item = {
   hp: number; maxHp: number; mana: number; maxMana: number; label?: string; level?: number; life?: number;
 };
 type Spin = { mesh: THREE.Object3D; owner: Entity; at: number; ms: number };
+type Mark = { mesh: THREE.Object3D; owner: Entity; at: number; until: number };
+type Wave = { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; from: THREE.Vector3; dir: THREE.Vector3; at: number; ms: number; length: number };
+type Car = { mesh: THREE.Object3D; points: THREE.Vector3[]; at: number; step: number };
 type Shot = { mesh: THREE.Object3D; from: Entity; to: Entity; at: number; ms: number };
 
 const cellPos = (cell: number) => {
@@ -70,6 +73,9 @@ export class Arena {
   private entities = new Map<string, Entity>();
   private shots: Shot[] = [];
   private spins: Spin[] = [];
+  private cars: Car[] = [];
+  private marks: Mark[] = [];
+  private waves: Wave[] = [];
   /** Lerakáskor a hexán szétfutó, halványuló gyűrű. */
   private pulses: { mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; at: number }[] = [];
   private map: ReturnType<typeof buildScenery>;
@@ -296,6 +302,10 @@ export class Arena {
     const get = (id: number) => this.entities.get(`b${this.battle!.id}-${id}`);
     const u = get(ev.u);
     if (!u) return;
+    if (ev.k === 'car') {
+      this.drive(ev.path.map((c) => cellPos(this.view!.battleSide ? 55 - c : c)), at, ev.step, ev.side === this.view!.battleSide);
+      return;
+    }
     if (ev.k === 'move') {
       this.glide(u, cellPos(this.view!.battleSide ? 55 - ev.cell : ev.cell), fresh ? ev.d : 1, at);
     } else if (ev.k === 'die') {
@@ -311,6 +321,8 @@ export class Arena {
       u.abilityUntil = at + ev.d;
       if (ev.ability === 'dance') this.say(u, '🎤 Énekel', at + ev.d);
       if (ev.ability === 'heal') this.say(u, '💚 Pihen', at + ev.d);
+      if (ev.ability === 'aim') this.say(u, '🎮 Aim Assist', at + ev.d);
+      if (ev.ability === 'wave') this.say(u, '🌊 Hullám', at + ev.d);
     } else if (ev.k === 'spawn') {
       this.show(u, true);
       if (fresh) this.float(u, '🐕 Hádész!', 'coin');
@@ -325,6 +337,16 @@ export class Arena {
       this.scene.add(mesh);
       this.spins.push({ mesh, owner: u, at, ms: ev.d });
       this.say(u, '🗝️ Pörget', at + ev.d);
+    } else if (ev.k === 'wave') {
+      if (!fresh) return;
+      const side = (c: number) => cellPos(this.view!.battleSide ? 55 - c : c);
+      const from = side(ev.cell);
+      const dir = side(ev.to).sub(from).setY(0).normalize();
+      this.splash(from, dir, at, ev.d, SKILL.waveLength * SIZE * 0.95);
+    } else if (ev.k === 'mark') {
+      const v = get(ev.v);
+      if (!v || this.now() >= at + ev.d) return;
+      this.mark(v, at, at + ev.d);
     } else if (ev.k === 'dot') {
       this.say(u, '🧢 Sapkás', at + ev.d);
     } else if (ev.k === 'shield') {
@@ -346,6 +368,12 @@ export class Arena {
       u.group.rotation.y = Math.atan2(aim.x, aim.z);
       if (ev.k === 'throw') {
         if (!fresh) return;
+        if (ev.look === 'aim') {
+          this.shoot(u, v, at, ev.d, '#ff3b3b', 0.1);
+          // A lövés leveszi a célkeresztet
+          this.later(at + ev.d, () => this.marks.forEach((m) => { if (m.owner === v) m.until = Math.min(m.until, at + ev.d); }));
+          return;
+        }
         if (ev.look === 'charm') this.shoot(u, v, at, ev.d, '#ff4fa8', 0.3);
         else if (ev.look === 'bolt') this.shoot(u, v, at, ev.d, '#a45cff', 0.32);
         else this.toss(u, v, at, ev.d, `shot-${ev.look}`);
@@ -371,6 +399,8 @@ export class Arena {
       if (def === 'szoboszlai') this.toss(u, v, fire, SHOT_MS, 'shot-ball');
       if (def === 'kevin') this.toss(u, v, fire, SHOT_MS, 'shot-cash');
       if (def === 'bui') this.shoot(u, v, fire, SHOT_MS, '#ffffff', 0.07); // kréta
+      if (def === 'aqua') this.shoot(u, v, fire, SHOT_MS, '#4fc3ff', 0.12); // vízcsepp
+      if (def === 'gmar') this.shoot(u, v, fire, SHOT_MS, '#3fd2ff', 0.1);
     }
   }
 
@@ -398,9 +428,67 @@ export class Arena {
     this.shots.push({ mesh, from, to, at, ms });
   }
 
+  /** Apuci autója: a pálya széléről érkezik, végighajt a cellákon, és kihajt. */
+  private drive(cells: THREE.Vector3[], at: number, step: number, ours: boolean) {
+    if (this.now() >= at + (cells.length + 4) * step) return;
+    const out = (p: THREE.Vector3, n: number) => p.clone().setX(p.x + Math.sign(p.x || 1) * SIZE * n);
+    const first = cells[0], last = cells[cells.length - 1];
+    const points = [out(first, 3), out(first, 1.5), ...cells, out(last, 1.5), out(last, 3)];
+    const mesh = makeFigure('car');
+    mesh.scale.setScalar(1.15);
+    mesh.visible = false;
+    this.scene.add(mesh);
+    this.cars.push({ mesh, points, at, step });
+    this.later(at, () => this.flash(ours ? '🚗 Megjött apuci!' : '🚗 Az ellenfél apucija!'));
+  }
+
+  /** Aim Assist: piros célkereszt a megjelölt ellenfél lábánál és feje fölött. */
+  private mark(owner: Entity, at: number, until: number) {
+    const red = new THREE.MeshBasicMaterial({ color: '#ff3b3b', transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.65, 36), red);
+    ring.rotation.x = -Math.PI / 2;
+    g.add(ring);
+    for (let i = 0; i < 4; i++) {
+      const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.35), red);
+      tick.rotation.x = -Math.PI / 2;
+      tick.rotation.z = (i * Math.PI) / 2;
+      tick.position.set(Math.sin((i * Math.PI) / 2) * 0.75, 0, Math.cos((i * Math.PI) / 2) * 0.75);
+      g.add(tick);
+    }
+    g.visible = false;
+    this.scene.add(g);
+    this.marks.push({ mesh: g, owner, at, until });
+  }
+
+  /** Aqua hulláma: széles, habos vízfal, ami a sávban végigsöpör. */
+  private splash(from: THREE.Vector3, dir: THREE.Vector3, at: number, ms: number, length: number) {
+    const geo = new THREE.CylinderGeometry(0.9, 0.9, SIZE * 1.6, 20, 1, false, 0, Math.PI);
+    geo.rotateZ(Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#3fb6ff', transparent: true, opacity: 0, depthWrite: false }));
+    const foam = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, SIZE * 1.7, 12).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#e8fbff' }));
+    foam.position.set(0, 0.85, 0.1);
+    mesh.add(foam);
+    mesh.rotation.y = Math.atan2(dir.x, dir.z);
+    this.scene.add(mesh);
+    this.waves.push({ mesh, from: from.clone(), dir, at, ms, length });
+  }
+
+  /** Rövid felirat a pálya közepén. */
+  private flash(text: string) {
+    const s = document.createElement('div');
+    s.className = 'arena-flash';
+    s.textContent = text;
+    s.onanimationend = () => s.remove();
+    this.host.append(s);
+  }
+
   private clearSpins() {
-    for (const s of this.spins) { this.scene.remove(s.mesh); dispose(s.mesh); }
+    for (const s of [...this.spins, ...this.cars, ...this.marks, ...this.waves]) { this.scene.remove(s.mesh); dispose(s.mesh); }
+    this.marks = [];
+    this.waves = [];
     this.spins = [];
+    this.cars = [];
   }
 
   private coin(u: Entity, at: number) {
@@ -521,6 +609,53 @@ export class Arena {
       const q = Math.max(0, p);
       r.mesh.scale.setScalar(1 + q * 1.1);
       r.mesh.material.opacity = p < 0 ? 0 : 0.9 * (1 - q) * (1 - q);
+      return true;
+    });
+    this.marks = this.marks.filter((m) => {
+      if (now >= m.until || m.owner.hp <= 0) {
+        this.scene.remove(m.mesh);
+        dispose(m.mesh);
+        return false;
+      }
+      // Ráközelít, mint egy célzás, aztán lassan forog
+      const p = Math.min(1, (now - m.at) / 400);
+      m.mesh.visible = p >= 0;
+      m.mesh.position.copy(m.owner.group.position).setY(0.08);
+      m.mesh.scale.setScalar(2.2 - 1.2 * p);
+      m.mesh.rotation.y = now / 500;
+      return true;
+    });
+    this.waves = this.waves.filter((w) => {
+      const p = (now - w.at) / w.ms;
+      if (p >= 1) {
+        this.scene.remove(w.mesh);
+        dispose(w.mesh);
+        return false;
+      }
+      w.mesh.visible = p >= 0;
+      const q = Math.max(0, p);
+      w.mesh.position.copy(w.from).addScaledVector(w.dir, q * w.length).setY(0);
+      // Feltornyosul, végigsöpör, a végén elapad
+      const rise = Math.min(1, q * 6) * (1 - Math.max(0, (q - 0.8) / 0.2));
+      w.mesh.scale.set(1, 0.3 + rise * (1 + Math.sin(now / 90) * 0.06), 0.6 + rise * 0.6);
+      w.mesh.material.opacity = 0.75 * rise;
+      return true;
+    });
+    this.cars = this.cars.filter((c) => {
+      const f = (now - c.at) / c.step;
+      if (f >= c.points.length - 1) {
+        this.scene.remove(c.mesh);
+        dispose(c.mesh);
+        return false;
+      }
+      c.mesh.visible = f >= 0;
+      const i = Math.max(0, Math.floor(f));
+      const a = c.points[i], b = c.points[i + 1];
+      c.mesh.position.lerpVectors(a, b, Math.max(0, f - i)).setY(Math.abs(Math.sin(now / 70)) * 0.04);
+      // Simán fordul a következő cella felé
+      const want = Math.atan2(b.x - a.x, b.z - a.z);
+      const d = Math.atan2(Math.sin(want - c.mesh.rotation.y), Math.cos(want - c.mesh.rotation.y));
+      c.mesh.rotation.y += f < 1 ? d : d * Math.min(1, dt * 8);
       return true;
     });
     this.spins = this.spins.filter((s) => {

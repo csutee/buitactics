@@ -1,6 +1,6 @@
 import {
   COLS, COMPLETED_IDS, ITEMS, MANA_PER_ATTACK, SKILL, STAR_AD, STAR_HP, STUN_MS, TRAITS, TRAIT_FX, UNITS, activeTraits,
-  type Battle, type BattleEvent, type Fighter, type TraitBonus, type Unit,
+  type Battle, type BattleEvent, type Fighter, type ThrowLook, type TraitBonus, type Unit,
 } from '../shared/game.ts';
 
 export type Rng = () => number;
@@ -261,6 +261,47 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
     });
   }
 
+  /** Hexa közepe sík koordinátában (sorok eltolva), a hullám sávjához. */
+  const point = (c: number) => {
+    const r = Math.floor(c / COLS);
+    return [(c % COLS) + (r % 2 ? 0.5 : 0), r * 0.87] as const;
+  };
+  /** Aqua hulláma: a célpont felé egy sávban végigsöpör, mindenkit megsebez és hátralök. */
+  function wave(u: Live, target: Live) {
+    const [ox, oy] = point(u.cell);
+    const [tx, ty] = point(target.cell);
+    const len = Math.hypot(tx - ox, ty - oy) || 1;
+    const dx = (tx - ox) / len, dy = (ty - oy) / len;
+    events.push({ t, k: 'wave', u: u.id, cell: u.cell, to: target.cell, d: SKILL.waveLength * SKILL.waveStepMs });
+    for (const e of enemies(u)) {
+      const [ex, ey] = point(e.cell);
+      const along = (ex - ox) * dx + (ey - oy) * dy;
+      const side = Math.abs((ex - ox) * dy - (ey - oy) * dx);
+      if (along <= 0 || along > SKILL.waveLength || side > SKILL.waveWidth) continue;
+      later(Math.round((along * SKILL.waveStepMs) / STEP) * STEP, () => {
+        if (!canHit(e)) return;
+        hit(u, e, SKILL.waveDamage[u.star] * u.ap);
+        if (e.hp <= 0) return;
+        // Elsodorja: a hullám irányába lép, amíg van szabad hely
+        const roams = UNITS[e.def].roams;
+        let cell = e.cell;
+        for (let i = 0; i < SKILL.wavePush; i++) {
+          const [cx, cy] = point(cell);
+          const next = NEIGHBORS[cell].filter((c) => roams || !occupied.has(c))
+            .map((c) => [c, (point(c)[0] - cx) * dx + (point(c)[1] - cy) * dy] as const).sort((a, b) => b[1] - a[1])[0];
+          if (!next || next[1] < 0.4) break;
+          cell = next[0];
+        }
+        if (cell !== e.cell) {
+          if (!roams) { occupied.delete(e.cell); occupied.add(cell); }
+          e.cell = cell;
+          events.push({ t, k: 'move', u: e.id, cell, d: SKILL.wavePushMs });
+        }
+        stun(e, SKILL.waveStunMs);
+      });
+    }
+  }
+
   function cast(u: Live, target: Live) {
     const s = u.star;
     const ability = UNITS[u.def].ability!;
@@ -270,15 +311,17 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
       u.donations++;
       events.push({ t, k: 'gold', u: u.id, n: 1 });
     }
-    const d = ability === 'heal' ? SKILL.healMs : ability === 'dance' ? SKILL.danceMs[s] : ability === 'key' ? SKILL.keyMs : 400;
+    // Aim Assist: a megjelölt célpontok előre megvannak, mert a lövések ideje a számuktól függ.
+    const marked = ability === 'aim' ? enemies(u).slice(0, SKILL.aimTargets) : [];
+    const d = ability === 'heal' ? SKILL.healMs : ability === 'dance' ? SKILL.danceMs[s] : ability === 'key' ? SKILL.keyMs
+      : ability === 'aim' ? SKILL.aimMarkMs + marked.length * SKILL.aimGapMs : ability === 'wave' ? SKILL.waveCastMs : 400;
     u.busy = t + d;
     events.push({ t, k: 'cast', u: u.id, d, ability });
     if (u.fx.has('nashor')) u.hasteUntil = t + 5000;
     // Ionikus szikra: a közelében varázsolni fáj
     for (const e of enemies(u)) if (e.fx.has('ionic') && distance(e.cell, u.cell) <= 2) hit(e, u, u.maxMana * 1.6);
     if (u.hp <= 0) return;
-    const throwAt = (v: Live, look: 'charm' | 'cap' | 'bigball' | 'bolt' | 'paper', land: () => void) => {
-      const fly = 250 + distance(u.cell, v.cell) * 130;
+    const throwAt = (v: Live, look: ThrowLook, land: () => void, fly = 250 + distance(u.cell, v.cell) * 130) => {
       events.push({ t, k: 'throw', u: u.id, v: v.id, d: fly, look });
       later(fly, land);
     };
@@ -320,6 +363,15 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
         if (u.hp <= 0) return;
         for (const e of enemies(u)) if (distance(e.cell, u.cell) <= 1) hit(u, e, (SKILL.keyDamage[s] * u.ap) / ticks);
       });
+    } else if (ability === 'aim') {
+      // Aim Assist: jelölőt rak az ellenfelekre, aztán sorban végiglő rajtuk.
+      for (const v of marked) events.push({ t, k: 'mark', u: u.id, v: v.id, d: d });
+      marked.forEach((v, i) => later(SKILL.aimMarkMs + i * SKILL.aimGapMs, () => {
+        if (u.hp <= 0 || !canHit(v)) return;
+        throwAt(v, 'aim', () => { if (canHit(v)) hit(u, v, SKILL.aimDamage[s] * u.ap); }, SKILL.aimFlyMs);
+      }));
+    } else if (ability === 'wave') {
+      wave(u, target);
     } else if (u.casts === 1) {
       const free = Array.from({ length: CELLS }, (_, c) => c).filter((c) => !occupied.has(c))
         .sort((x, y) => distance(u.cell, x) - distance(u.cell, y) || distance(target.cell, x) - distance(target.cell, y));
@@ -404,7 +456,51 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
     events.push({ t, k: 'move', u: u.id, cell: spot, d: TRAIT_FX.maszoMs });
   }
 
+  /** Gazdaggyerek (2): apuci autója a pálya széléről sorra elüti az ellenfeleket, aztán kihajt. */
+  function daddy(side: 0 | 1) {
+    const kid = order.find((u) => u.side === side && u.traits.has('gazdag'));
+    const targets = order.filter((e) => e.side !== side && canHit(e));
+    if (!kid || !targets.length) return;
+    const col = (c: number) => c % COLS;
+    const row = (c: number) => Math.floor(c / COLS);
+    const first = targets.sort((x, y) => Math.min(col(x.cell), 6 - col(x.cell)) - Math.min(col(y.cell), 6 - col(y.cell)))[0];
+    let cur = row(first.cell) * COLS + (col(first.cell) < 3 ? 0 : COLS - 1);
+    const path = [cur];
+    const walk = (goal: number) => {
+      while (cur !== goal) {
+        const near = Math.min(...NEIGHBORS[cur].map((c) => distance(c, goal)));
+        cur = NEIGHBORS[cur].find((c) => distance(c, goal) === near)!;
+        path.push(cur);
+      }
+    };
+    const left = new Set(targets.map((e) => e.cell));
+    while (left.size) {
+      const next = [...left].sort((a, b) => distance(cur, a) - distance(cur, b))[0];
+      walk(next);
+      left.delete(next);
+    }
+    // Kihajt a legközelebbi oldalszélen.
+    walk(row(cur) * COLS + (col(cur) < 3 ? 0 : COLS - 1));
+    const step = TRAIT_FX.carStepMs;
+    events.push({ t, k: 'car', u: kid.id, side, path, step });
+    const runOver = new Set<Live>();
+    // A kliens két hexányi pályán kívüli úttal kezd, ezért az első cellához 2 lépés kell.
+    path.forEach((cell, i) => later((i + 2) * step, () => {
+      for (const e of enemies(kid)) {
+        if (runOver.has(e) || distance(e.cell, cell) > 1) continue;
+        runOver.add(e);
+        hit(kid, e, TRAIT_FX.carDamage);
+        if (e.hp > 0) stun(e, TRAIT_FX.carStunMs);
+      }
+    }));
+  }
+
   for (; t < LIMIT && alive(0) && alive(1); t += STEP) {
+    if (t === TRAIT_FX.carAt) for (const side of [0, 1] as const) if ((tiers[side].get('gazdag') ?? 0) >= 2) daddy(side);
+    // Gazdaggyerek (1): egyedül időnként aranyat dob.
+    if (t > 0 && t % TRAIT_FX.gazdagGoldMs === 0) for (const u of order) {
+      if (u.hp > 0 && u.traits.has('gazdag') && tiers[u.side].get('gazdag') === 1) events.push({ t, k: 'gold', u: u.id, n: 1 });
+    }
     // Discord: másodpercenként mana
     if (t > 0 && t % 1000 === 0) for (const u of order) if (u.hp > 0 && u.maxMana && u.traits.has('discord')) u.mana = Math.min(u.maxMana, u.mana + TRAIT_FX.discordMana);
     // Paksi pacek: sugárzás a közelben állókra
