@@ -1,6 +1,6 @@
 import {
   BENCH, COLS, ITEMS, MAX_LEVEL, ODDS, PLANNING_MS, POOL, ROWS, SHOP_UNITS, STAGE_DAMAGE, UNITS, XP_NEED,
-  MOBS, activeTraits, COMPONENT_IDS, addItem, interest, roundKind, roundsIn, sellValue, streakGold,
+  MOBS, activeTraits, COMPONENT_IDS, addItem, combine, interest, roundKind, roundsIn, sellValue, streakGold,
   type Battle, type CarouselView, type GameAction, type GameView, type Unit,
 } from '../shared/game.ts';
 import type { Player } from '../shared/types.ts';
@@ -442,6 +442,16 @@ export class Game {
     if (!this.sandbox) s.items.splice(i, 1);
   }
 
+  /** Két alapanyag a tárgypadon: a j. helyén elkészül belőlük a kész tárgy. */
+  private forge(s: Seat, i: number, j: number) {
+    const made = i !== j && s.items[i] && s.items[j] ? combine(s.items[i], s.items[j]) : null;
+    if (!made) throw new UserError('Ezek nem kombinálhatók.');
+    // A gyakorlópályán minden tárgy megvan, és nem is fogy el.
+    if (this.sandbox) return;
+    s.items[j] = made;
+    s.items.splice(i, 1);
+  }
+
   /** Ahogy a TFT-ben: az üres helyekre a kör végén beugranak a kispadosok. */
   private fillBoard(s: Seat) {
     const bench = s.units.filter((u) => u.slot < BENCH).sort((a, b) => b.star - a.star);
@@ -521,7 +531,8 @@ export class Game {
       if (s.gold < 4) throw new UserError('Nincs elég aranyad.');
       s.gold -= 4;
       this.addXp(s, 4);
-    } else if (!unit) return;
+    } else if (a.type === 'forge') this.forge(s, a.i, a.j);
+    else if (!unit) return;
     else if (a.type === 'move') this.move(s, unit, a.slot);
     else if (a.type === 'sell') this.sell(s, unit);
     else if (a.type === 'item') this.equip(s, a.i, unit);

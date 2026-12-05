@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
-  ITEMS, MAX_LEVEL, MOBS, ODDS, SHOP_UNITS, TRAITS, activeTraits, STAR_AD, STAR_HP, UNITS, XP_NEED, interest, roundKind, roundsIn, sellValue, streakGold,
+  COMPONENTS, ITEMS, MAX_LEVEL, combine, MOBS, ODDS, SHOP_UNITS, TRAITS, activeTraits, STAR_AD, STAR_HP, UNITS, XP_NEED, interest, roundKind, roundsIn, sellValue, streakGold,
   type GameAction, type GameView, type Unit,
 } from '../../shared/game.ts';
 import { Arena } from './Arena.ts';
@@ -8,6 +8,9 @@ import { feed } from './feed.ts';
 import './itemStyles.ts';
 import { portraits } from './portraits.ts';
 import './game.css';
+
+/** Ennyi ideig kell egy alapanyagot a másikon tartani a tárgypadon, hogy összeolvadjanak. */
+const FORGE_MS = 1500;
 
 const PHASE = { carousel: 'Carousel', planning: 'Előkészület', combat: 'Harc', result: 'Eredmény' };
 const ROUND_ICON = { carousel: '🎠', pve: '🐀', pvp: '⚔️' };
@@ -88,6 +91,8 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
   const [picked, setSelected] = useState<Unit | null>(null);
   const [dragged, setDragged] = useState<Unit | null>(null);
   const [item, setItem] = useState<{ i: number; x: number; y: number } | null>(null);
+  // A tárgypadon épp összeolvasztás alatt álló pár: i-t tartják j fölött.
+  const [forge, setForge] = useState<{ i: number; j: number } | null>(null);
   const [broken, setBroken] = useState(false);
   const [tip, setTip] = useState<Tip | null>(null);
   // A buborék az elem jobb oldalán jelenik meg; null elrejti.
@@ -161,12 +166,32 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
     e.preventDefault();
     setTip(null);
     setItem({ i, x: e.clientX, y: e.clientY });
-    const move = (ev: PointerEvent) => setItem({ i, x: ev.clientX, y: ev.clientY });
-    const stop = (ev: PointerEvent) => {
+    const items = feed.game?.items ?? [];
+    let target = -1;
+    let timer = 0;
+    // Másik alapanyag fölött tartva FORGE_MS után összeolvadnak; elmozdulva vagy elengedve megszakad.
+    const hover = (x: number, y: number) => {
+      const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-slot]');
+      const j = el ? Number(el.dataset.slot) : -1;
+      const ok = j !== i && j >= 0 && !!COMPONENTS[items[i]] && !!COMPONENTS[items[j]];
+      const next = ok ? j : -1;
+      if (next === target) return;
+      clearTimeout(timer);
+      target = next;
+      setForge(ok ? { i, j } : null);
+      if (ok) timer = window.setTimeout(() => { end(); act({ type: 'forge', i, j }); }, FORGE_MS);
+    };
+    const move = (ev: PointerEvent) => { setItem({ i, x: ev.clientX, y: ev.clientY }); hover(ev.clientX, ev.clientY); };
+    const end = () => {
+      clearTimeout(timer);
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', stop);
       removeEventListener('pointercancel', stop);
       setItem(null);
+      setForge(null);
+    };
+    const stop = (ev: PointerEvent) => {
+      end();
       const u = ev.type === 'pointerup' ? arena.current?.unitAt(ev.clientX, ev.clientY) : null;
       if (u) act({ type: 'item', i, uid: u.uid });
     };
@@ -239,7 +264,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
 
           <div className="items" aria-label="Tárgyak">
             {Array.from({ length: Math.max(10, g.items.length) }, (_, i) => g.items[i] ? (
-              <button key={i} className={`tile t-${g.items[i]}`} onPointerEnter={showTip({ title: <>{ITEMS[g.items[i]].icon} {ITEMS[g.items[i]].name}</>, body: <><p>{ITEMS[g.items[i]].text}</p><p className="hint">Húzd egy egységre.</p></> })}
+              <button key={i} data-slot={i} className={`tile t-${g.items[i]}${forge?.j === i ? ' forging' : ''}`} onPointerEnter={showTip({ title: <>{ITEMS[g.items[i]].icon} {ITEMS[g.items[i]].name}</>, body: <><p>{ITEMS[g.items[i]].text}</p><p className="hint">{COMPONENTS[g.items[i]] ? 'Húzd egy egységre, vagy tartsd egy másik alapanyagon az összeolvasztáshoz.' : 'Húzd egy egységre.'}</p></> })}
                 onPointerLeave={showTip(null)}
                 aria-label={`${ITEMS[g.items[i]].name}: ${ITEMS[g.items[i]].text}`} onPointerDown={dragItem(i)}>{ITEMS[g.items[i]].icon}</button>
             ) : <i key={i} />)}
@@ -264,6 +289,15 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
           {item && g.items[item.i] && (
             <div className={`ghost tile t-${g.items[item.i]}`} style={{ left: item.x, top: item.y }}>{ITEMS[g.items[item.i]].icon}</div>
           )}
+          {item && forge && (() => {
+            const made = combine(g.items[forge.i], g.items[forge.j]);
+            return made && (
+              <div className="castbar" style={{ left: item.x, top: item.y + 34 }} role="progressbar" aria-label={`Összeolvasztás: ${ITEMS[made].name}`}>
+                <span>{ITEMS[made].icon} {ITEMS[made].name}</span>
+                <i key={`${forge.i}-${forge.j}`} style={{ animationDuration: `${FORGE_MS}ms` }} />
+              </div>
+            );
+          })()}
 
           {selected && info && (() => {
             const live = arena.current?.inspectedStats();

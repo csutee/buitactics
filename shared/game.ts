@@ -253,7 +253,7 @@ export type GameMessage = { game?: GameView; battle?: Battle; carousel?: Carouse
 export type GameAction =
   | { type: 'buy'; i: number } | { type: 'reroll' } | { type: 'xp' } | { type: 'lock' }
   | { type: 'move'; uid: number; slot: number } | { type: 'sell'; uid: number }
-  | { type: 'item'; i: number; uid: number } | { type: 'watch'; idx: number }
+  | { type: 'item'; i: number; uid: number } | { type: 'forge'; i: number; j: number } | { type: 'watch'; idx: number }
   | { type: 'walk'; x: number; z: number }
   // Csak a gyakorlópályán:
   | { type: 'spawn'; def: string; star: number; enemy: boolean } | { type: 'remove'; uid: number }

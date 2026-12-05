@@ -227,3 +227,10 @@
 .unit-panel .sell-hint { padding: 0 10px 8px; color: #b9b6a4; }
 .unit-panel .remove { margin: 0 8px 8px; }
 @media (max-width: 760px) { .unit-panel { top: 92px; width: 180px; } .unit-panel .banner { height: 64px; } .unit-panel .banner img { height: 90px; } .unit-panel .desc, .unit-panel .row small { display: none; } .unit-panel .row b, .unit-panel .skill span, .unit-panel .slots > span, .unit-panel .slots .tile { width: 32px; height: 32px; font-size: 16px; } .unit-panel .slots .tile { width: auto; } }
+
+/* Tárgy-összeolvasztás a tárgypadon */
+.items .tile.forging { outline: 2px solid #ffd36a; outline-offset: 1px; box-shadow: 0 0 12px #ffd36acc; }
+.castbar { position: fixed; z-index: 6; transform: translateX(-50%); width: 150px; padding: 3px 4px 4px; pointer-events: none; background: #0a0c0ee6; border: 1px solid #c9a860; border-radius: 4px; font-size: 12px; text-align: center; white-space: nowrap; }
+.castbar span { display: block; margin-bottom: 3px; color: #ffe7a8; overflow: hidden; text-overflow: ellipsis; }
+.castbar i { display: block; height: 6px; background: linear-gradient(90deg, #c98a2a, #ffd36a); transform-origin: left; animation: castbar linear forwards; }
+@keyframes castbar { from { transform: scaleX(0); } to { transform: scaleX(1); } }

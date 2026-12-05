@@ -367,3 +367,16 @@ test('összevonáskor az alapanyagok is összeolvadnak', () => {
   g.act(1, { type: 'buy', i: 0 });
   assert.deepEqual(s.units.map((x) => [x.star, x.items]), [[2, ['thief']]]);
 });
+
+test('két alapanyag a tárgypadon összeolvad, kész tárggyal nem', () => {
+  let now = 0;
+  const g = new Game(players(1), 5, now);
+  while (g.phase === 'carousel') g.tick((now += 100));
+  const s = g.seats[0];
+  s.items = ['blade', 'belt', 'rod'];
+  g.act(1, { type: 'forge', i: 0, j: 2 });
+  assert.deepEqual(s.items, ['belt', 'gunblade']);
+  assert.throws(() => g.act(1, { type: 'forge', i: 0, j: 1 }), /nem kombinálhatók/);
+  assert.throws(() => g.act(1, { type: 'forge', i: 0, j: 0 }), /nem kombinálhatók/);
+  assert.deepEqual(s.items, ['belt', 'gunblade']);
+});
