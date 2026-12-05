@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, resolve, sep } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { GameAction, GameMessage } from '../shared/game.ts';
-import type { State, User } from '../shared/types.ts';
+import { partyAllowed } from '../shared/ranked.ts';
+import type { Mode, State, User } from '../shared/types.ts';
 import { SESSION_DAYS, Store } from './db.ts';
 import { Game } from './game.ts';
 import { Lobby, UserError } from './lobby.ts';
@@ -40,9 +41,10 @@ export function createApp(o: Options) {
     const party = lobby.party(me);
     const queue = lobby.queued();
     return {
-      me,
+      me: { ...me, ...store.badge(me.id), rank: store.rankView(me.id) },
       ...rel,
-      friends: rel.friends.map((f) => {
+      friends: rel.friends.map((plain) => {
+        const f = { ...plain, ...store.badge(plain.id) };
         if (!online.has(f.id)) return { ...f, online: false, matchSince: null, queueSince: null, partyWith: [] };
         const theirs = lobby.party(f);
         return {
@@ -57,9 +59,10 @@ export function createApp(o: Options) {
       invites: lobby.invitesFor(me.id).map((p) => ({ partyId: p.id, from: p.members[0].name })),
       queue: party.queuedAt === null ? null : {
         since: party.queuedAt,
-        players: queue.reduce((n, p) => n + p.members.length, 0),
+        players: lobby.queued(party.mode).reduce((n, p) => n + p.members.length, 0),
+        mode: party.mode,
         size: lobby.size,
-        botsAt: queue[0].queuedAt! + lobby.botsAfter,
+        botsAt: lobby.queued(party.mode)[0].queuedAt! + lobby.botsAfter,
       },
       match: lobby.match(me.id),
       now: Date.now(),
@@ -74,7 +77,7 @@ export function createApp(o: Options) {
     }
   }
 
-  type Running = { game: Game; users: number[]; sent: number; seenAt: number };
+  type Running = { game: Game; users: number[]; sent: number; seenAt: number; mode: Mode | null; mmr: number; recorded: Set<number> };
   const games = new Map<string, Running>();
   const battleSent = new WeakMap<WebSocket, number>();
 
@@ -83,7 +86,9 @@ export function createApp(o: Options) {
     for (const m of made) {
       const now = Date.now();
       const users = m.players.flatMap((p) => (p.id === null ? [] : [p.id]));
-      games.set(m.id, { game: new Game(m.players, randomInt(2 ** 31), now), users, sent: -1, seenAt: now });
+      // A rangsorolt LP a valódi játékosok átlag-MMR-jéhez mér; a botok nem számítanak.
+      const mmr = users.reduce((n, u) => n + store.mmr(u), 0) / Math.max(1, users.length);
+      games.set(m.id, { game: new Game(m.players, randomInt(2 ** 31), now), users, sent: -1, seenAt: now, mode: m.mode ?? 'normal', mmr, recorded: new Set() });
     }
     return made.length > 0;
   }
@@ -101,10 +106,24 @@ export function createApp(o: Options) {
     ws.send(JSON.stringify(msg));
   }
 
+  /** Helyezés rögzítése, amint egy valódi játékos kiesik vagy nyer (a gyakorlópálya nem számít). */
+  function recordResults(id: string, r: Running) {
+    let any = false;
+    if (r.mode) for (const s of r.game.seats) {
+      if (s.userId === null || s.place === null || r.recorded.has(s.userId)) continue;
+      r.recorded.add(s.userId);
+      store.record(s.userId, id, r.mode, s.place, s.final.map(({ def, star, items }) => ({ def, star, items })), r.mmr);
+      any = true;
+    }
+    return any;
+  }
+
   function tickGames() {
     const now = Date.now();
     let ended = false;
     for (const [id, r] of games) {
+      // Előbb rögzítünk: a feladó játékos már kilépett, de a helyezése jár neki
+      if (recordResults(id, r)) ended = true;
       const users = r.users.filter((u) => inMatch(u, id));
       if (users.some((u) => online.has(u))) r.seenAt = now;
       if (!users.length || now - r.seenAt > 60_000) {
@@ -114,6 +133,7 @@ export function createApp(o: Options) {
         continue;
       }
       r.game.tick(now);
+      if (recordResults(id, r)) ended = true;
       const carousel = r.game.carousel();
       const car = carousel && JSON.stringify({ carousel } satisfies GameMessage);
       for (const u of users) {
@@ -142,16 +162,26 @@ export function createApp(o: Options) {
     'party.join': (me, b) => lobby.join(me, String(b.partyId)),
     'party.decline': (me, b) => lobby.decline(me, String(b.partyId)),
     'party.leave': (me) => lobby.leaveParty(me),
-    'queue.join': (me) => {
+    'queue.join': (me, b) => {
       if (!online.has(me.id)) throw new UserError('Nincs élő kapcsolat a szerverrel.');
-      lobby.enqueue(me);
+      const mode: Mode = b.mode === 'ranked' ? 'ranked' : 'normal';
+      if (mode === 'ranked') {
+        const problem = partyAllowed(lobby.party(me).members.map((m) => store.rank(m.id)));
+        if (problem) throw new UserError(problem);
+      }
+      lobby.enqueue(me, Date.now(), mode);
       startMatches();
     },
     'queue.leave': (me) => lobby.dequeue(me),
     'sandbox.start': (me) => {
       const m = lobby.sandbox(me);
       const now = Date.now();
-      games.set(m.id, { game: new Game(m.players, randomInt(2 ** 31), now, true), users: [me.id], sent: -1, seenAt: now });
+      games.set(m.id, { game: new Game(m.players, randomInt(2 ** 31), now, true), users: [me.id], sent: -1, seenAt: now, mode: null, mmr: 0, recorded: new Set() });
+    },
+    'profile.avatar': (me, b) => {
+      const avatar = String(b.avatar ?? '');
+      if (!/^[a-z0-9]{0,24}$/.test(avatar)) throw new UserError('Ismeretlen profilkép.');
+      store.setAvatar(me.id, avatar);
     },
     'match.leave': (me) => {
       games.get(lobby.match(me.id)?.id ?? '')?.game.leave(me.id);
@@ -189,6 +219,16 @@ export function createApp(o: Options) {
     if (req.method === 'GET' && path === 'me') {
       const me = store.session(token(req));
       return send(res, 200, me ? stateFor(me) : null);
+    }
+    if (req.method === 'GET' && path.startsWith('profile')) {
+      const me = store.session(token(req));
+      if (!me) return send(res, 401, { error: 'Jelentkezz be újra.' });
+      const name = new URL(req.url ?? '', 'http://x').searchParams.get('name') ?? me.name;
+      const target = store.byName(name);
+      // Csak a saját és a barátok profilja nyitható meg
+      const allowed = target && (target.id === me.id || store.relations(me.id).friends.some((f) => f.id === target.id));
+      if (!allowed) return send(res, 404, { error: 'Csak a barátaid profilját nézheted meg.' });
+      return send(res, 200, store.profile(target.id, target.id === me.id));
     }
     if (req.method !== 'POST') return send(res, 404, { error: 'Nincs ilyen végpont.' });
     const b = await readBody(req);

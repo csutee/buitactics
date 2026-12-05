@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Match, Player, User } from '../shared/types.ts';
+import type { Match, Mode, Player, User } from '../shared/types.ts';
 
 /** Olyan hiba, amelynek a szövege megmutatható a játékosnak. */
 export class UserError extends Error {}
@@ -9,6 +9,7 @@ export type Party = {
   members: User[]; // az első tag a vezető
   invited: Map<number, User>;
   queuedAt: number | null;
+  mode: Mode;
 };
 
 /** Csapatok és várólista, memóriában. Nem tud hálózatról, így önmagában tesztelhető. */
@@ -27,7 +28,7 @@ export class Lobby {
   party(user: User): Party {
     const existing = this.parties.get(this.partyOf.get(user.id) ?? '');
     if (existing) return existing;
-    const party: Party = { id: randomUUID(), members: [user], invited: new Map(), queuedAt: null };
+    const party: Party = { id: randomUUID(), members: [user], invited: new Map(), queuedAt: null, mode: 'normal' };
     this.parties.set(party.id, party);
     this.partyOf.set(user.id, party.id);
     return party;
@@ -79,11 +80,12 @@ export class Lobby {
     if (!party.members.length) this.parties.delete(party.id);
   }
 
-  enqueue(user: User, now = Date.now()) {
+  enqueue(user: User, now = Date.now(), mode: Mode = 'normal') {
     const party = this.party(user);
     if (party.members[0].id !== user.id) throw new UserError('Csak a csapatvezető indíthat keresést.');
     this.assertIdle(party);
     party.invited.clear();
+    party.mode = mode;
     party.queuedAt = now;
   }
 
@@ -91,17 +93,23 @@ export class Lobby {
     this.party(user).queuedAt = null;
   }
 
-  queued() {
+  /** Várakozó csapatok; mód megadásával csak az abban keresők. */
+  queued(mode?: Mode) {
     return [...this.parties.values()]
-      .filter((p) => p.queuedAt !== null)
+      .filter((p) => p.queuedAt !== null && (!mode || p.mode === mode))
       .sort((a, b) => a.queuedAt! - b.queuedAt!);
   }
 
   /** Érkezési sorrendben tölti a meccseket; csapatot nem vág ketté. */
   tick(now = Date.now()): Match[] {
+    return [...this.fill('normal', now), ...this.fill('ranked', now)];
+  }
+
+  /** A normál és a rangsorolt keresők külön meccsekbe kerülnek. */
+  private fill(mode: Mode, now: number): Match[] {
     const made: Match[] = [];
     for (;;) {
-      const queue = this.queued();
+      const queue = this.queued(mode);
       if (!queue.length) return made;
       const picked: Party[] = [];
       let count = 0;
@@ -113,7 +121,7 @@ export class Lobby {
       if (count < this.size && now - queue[0].queuedAt! < this.botsAfter) return made;
       const players: Player[] = picked.flatMap((p) => p.members.map((m) => ({ ...m, bot: false })));
       for (let i = 1; players.length < this.size; i++) players.push({ id: null, name: `Bot ${i}`, bot: true });
-      const match = { id: randomUUID(), startedAt: now, players };
+      const match = { id: randomUUID(), startedAt: now, players, mode };
       for (const p of picked) {
         p.queuedAt = null;
         for (const m of p.members) this.matches.set(m.id, match);

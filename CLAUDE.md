@@ -10,7 +10,8 @@
 - `shared/types.ts`: a szerver és a kliens közös állapottípusa.
 - `server/lobby.ts`: csapat és matchmaking, hálózat nélkül. `server/db.ts`: SQLite (`data/`, nincs gitben).
 - `server/app.ts`: a parancsok `POST /api/<művelet>` hívások; a `/ws` csak teljes állapotot küld a kliensnek.
-- `client/public/hero.svg`: a lobby statikus háttere (hivatkozás: `style.css` `.art`). `main.tsx`: kapcsolat és belépés, `Lobby.tsx`: lobby és barátlista.
+- `client/public/hero.svg`: a lobby statikus háttere (hivatkozás: `style.css` `.art`). `main.tsx`: kapcsolat és belépés, `Lobby.tsx`: lobby és barátlista, `Profile.tsx`: profil, rangjelvények, meccstörténet.
+- `shared/ranked.ts`: rangsorolt szabályok (LP, MMR, előléptetés, pontcsökkenés), tiszta függvények.
 - `shared/game.ts`: hősök, tárgyak és minden hangolható szám. `server/combat.ts`: harcszimuláció, eseménylistát ad.
   `server/game.ts`: körök, bolt, carousel, botok; az időt kívülről kapja.
 - `client/src/Game.tsx`: meccs HUD, `Arena.ts`: Three.js tábla és harc-visszajátszás, `scenery.ts`: a pálya és környezete, `sculpt.ts`: modellező készlet, `heroes.ts`: hősmodellek, `figures.ts`: összerakás és animáció, `portraits.ts`: ezekből készült arcképek, `feed.ts`: élő meccsadat.

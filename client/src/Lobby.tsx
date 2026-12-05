@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Friend, State } from '../../shared/types.ts';
+import type { Friend, Mode, State } from '../../shared/types.ts';
+import { AvatarImage, Profile, RankEmblem } from './Profile.tsx';
 import type { Act } from './main.tsx';
 
 type Props = { state: State; act: Act; skew: number };
+type Nav = { profile: string | null; openProfile: (name: string | null) => void };
 
 /** Másodpercenként frissülő szerveridő. */
 function useNow(skew: number) {
@@ -19,19 +21,22 @@ function clock(ms: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export function Home({ state, act, skew }: Props) {
+export function Home({ state, act, skew, profile, openProfile }: Props & Nav) {
   const [tab, setTab] = useState<'home' | 'news'>('home');
+  const [mode, setMode] = useState<Mode>('normal');
   const { party, queue } = state;
   return (
     <main>
       <div className="top">
         <h1>Bui<br />Tactics</h1>
         <nav>
-          <button aria-current={tab === 'home' ? 'page' : undefined} onClick={() => setTab('home')}>Áttekintés</button>
-          <button aria-current={tab === 'news' ? 'page' : undefined} onClick={() => setTab('news')}>Újdonságok</button>
+          <button aria-current={!profile && tab === 'home' ? 'page' : undefined} onClick={() => { openProfile(null); setTab('home'); }}>Áttekintés</button>
+          <button aria-current={profile === state.me.name ? 'page' : undefined} onClick={() => openProfile(state.me.name)}>Profilom</button>
+          <button aria-current={!profile && tab === 'news' ? 'page' : undefined} onClick={() => { openProfile(null); setTab('news'); }}>Újdonságok</button>
         </nav>
       </div>
 
+      {profile ? <Profile key={profile} name={profile} act={act} onClose={() => openProfile(state.me.name)} /> : <>
       <section className="hero">
         {tab === 'news' ? (
           <>
@@ -57,7 +62,13 @@ export function Home({ state, act, skew }: Props) {
 
       <div className="bottom">
         <div className="modes">
-          <PlayButton state={state} act={act} skew={skew} />
+          {!state.queue && (
+            <div className="mode" role="group" aria-label="Meccstípus">
+              <button aria-pressed={mode === 'normal'} onClick={() => setMode('normal')}>Normál</button>
+              <button aria-pressed={mode === 'ranked'} onClick={() => setMode('ranked')}>Rangsorolt</button>
+            </div>
+          )}
+          <PlayButton state={state} act={act} skew={skew} mode={mode} />
           <button className="sandbox-launch" disabled={!!state.queue || party.members.length > 1}
             title={party.members.length > 1 ? 'Egyedül indítható: lépj ki a csapatból.' : 'Bármelyik egység és szörny kipróbálása, körök nélkül'}
             onClick={() => act('sandbox.start')}>
@@ -79,11 +90,12 @@ export function Home({ state, act, skew }: Props) {
             </ul>
           </section>
       </div>
+      </>}
     </main>
   );
 }
 
-function PlayButton({ state, act, skew }: Props) {
+function PlayButton({ state, act, skew, mode }: Props & { mode: Mode }) {
   const now = useNow(skew);
   const { queue: q } = state;
   if (q) {
@@ -92,20 +104,20 @@ function PlayButton({ state, act, skew }: Props) {
     return (
       <button className="launch searching" onClick={() => act('queue.leave')}>
         <span className="bar"><i style={{ width: `${Math.min(100, 100 * (1 - left / total))}%` }} /></span>
-        <span className="row"><b>{q.players}/{q.size} játékos</b><b>{clock(now - q.since)}</b></span>
+        <span className="row"><b>{q.mode === 'ranked' ? 'Rangsorolt · ' : ''}{q.players}/{q.size} játékos</b><b>{clock(now - q.since)}</b></span>
         <small>Botokkal indul {Math.ceil(left / 1000)} mp múlva. Kattints a leállításhoz.</small>
       </button>
     );
   }
   const leader = state.party.leader === state.me.id;
   return (
-    <button className="launch" disabled={!leader} onClick={() => act('queue.join')}>
-      <b>Meccskeresés</b>{!leader && <small>A csapatvezető indíthatja</small>}
+    <button className="launch" disabled={!leader} onClick={() => act('queue.join', { mode })}>
+      <b>{mode === 'ranked' ? 'Rangsorolt keresés' : 'Meccskeresés'}</b>{!leader && <small>A csapatvezető indíthatja</small>}
     </button>
   );
 }
 
-export function Social({ state, act, skew }: Props) {
+export function Social({ state, act, skew, openProfile }: Props & Pick<Nav, 'openProfile'>) {
   const now = useNow(skew);
   const [tab, setTab] = useState<'friends' | 'requests'>('friends');
   const [open, setOpen] = useState(true);
@@ -144,8 +156,11 @@ export function Social({ state, act, skew }: Props) {
   return (
     <aside>
       <div className="me">
-        <Avatar name={state.me.name} status={myStatus} />
-        <span><b>{state.me.name}</b><small>{{ game: 'Meccsben', queue: 'Meccset keres', on: 'Online' }[myStatus]}</small></span>
+        <button className="me-open" title="Profilom" onClick={() => openProfile(state.me.name)}>
+          <Avatar name={state.me.name} avatar={state.me.avatar} status={myStatus} />
+          <span><b>{state.me.name}</b><small>{state.me.rank.games ? state.me.rank.label : `${state.me.level}. szint`}</small></span>
+          {state.me.rank.games > 0 && <RankEmblem tier={state.me.rank.tier} size={30} />}
+        </button>
         <button onClick={() => act('logout')}>Kijelentkezés</button>
         <button aria-label="Barátlista elrejtése" onClick={() => setOpen(false)}>⇥</button>
       </div>
@@ -169,8 +184,10 @@ export function Social({ state, act, skew }: Props) {
                     const invited = state.party.invited.some((m) => m.id === f.id);
                     return (
                       <li key={f.id} className={kind}>
-                        <Avatar name={f.name} status={kind} />
-                        <span><b>{f.name}</b><small title={text}>{text}</small></span>
+                        <button className="friend-open" title={`${f.name} profilja`} onClick={() => openProfile(f.name)}>
+                          <Avatar name={f.name} avatar={f.avatar} status={kind} />
+                          <span><b>{f.name}</b><small title={text}>{text}</small></span>
+                        </button>
                         {f.online && !f.matchSince && !myParty.has(f.id) && !state.match && !state.queue && (
                           <button disabled={invited} onClick={() => act('party.invite', { id: f.id })}>{invited ? 'Meghívva' : 'Meghívás'}</button>
                         )}
@@ -216,6 +233,6 @@ export function Social({ state, act, skew }: Props) {
   );
 }
 
-function Avatar({ name, status }: { name: string; status: string }) {
-  return <span className={`avatar ${status}`} aria-hidden="true">{[...name][0].toUpperCase()}<i /></span>;
+function Avatar({ name, status, avatar = '' }: { name: string; status: string; avatar?: string }) {
+  return <span className={`avatar ${status}`} aria-hidden="true"><AvatarImage avatar={avatar} name={name} /><i /></span>;
 }

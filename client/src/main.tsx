@@ -18,6 +18,8 @@ function App() {
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(true);
   const [skew, setSkew] = useState(0);
+  /** A megnyitott profil (saját vagy egy barát neve), vagy null a lobbyhoz. */
+  const [profile, setProfile] = useState<string | null>(null);
 
   const accept = useCallback((s: State | null) => {
     if (s) setSkew(s.now - Date.now());
@@ -96,7 +98,7 @@ function App() {
         <Suspense><Game key={state.match.id} onLeave={() => act('match.leave')} onError={setError} /></Suspense>
       ) : <div className={state ? 'shell' : 'shell guest'}>
         {state
-          ? <><Home state={state} act={act} skew={skew} /><Social state={state} act={act} skew={skew} /></>
+          ? <><Home state={state} act={act} skew={skew} profile={profile} openProfile={setProfile} /><Social state={state} act={act} skew={skew} openProfile={setProfile} /></>
           : <main><h1>Bui<br />Tactics</h1>{state === null && <Auth act={act} />}</main>}
       </div>}
       <div className="notices" role="alert">

@@ -11,6 +11,8 @@ type Seat = {
   idx: number; userId: number | null; name: string; bot: boolean;
   hp: number; gold: number; level: number; xp: number; streak: number; place: number | null;
   units: Unit[]; items: string[]; shop: (string | null)[]; locked: boolean;
+  /** A tábla a kieséskor (vagy a győzelemkor), a meccstörténethez. */
+  final: Unit[];
   watching: number; lastOpponent: number;
   battle: Battle | null; side: 0 | 1; opponent: string | null; paid: number;
   outcome: { won: boolean; damage: number } | null;
@@ -48,7 +50,7 @@ export class Game {
     this.sandbox = sandbox;
     this.seats = players.map((p, idx) => ({
       idx, userId: p.id, name: p.name, bot: p.bot, hp: 100, gold: 0, level: 1, xp: 0, streak: 0, place: null,
-      units: [], items: [], shop: [null, null, null, null, null], locked: false, watching: idx, lastOpponent: -1,
+      units: [], final: [], items: [], shop: [null, null, null, null, null], locked: false, watching: idx, lastOpponent: -1,
       battle: null, side: 0, opponent: null, paid: 0, outcome: null, enemy: [],
     }));
     if (!sandbox) {
@@ -215,12 +217,13 @@ export class Game {
     if (s.place !== null || this.over) return;
     s.place = this.alive().length;
     s.hp = 0;
+    s.final = s.units.filter((u) => u.slot >= BENCH);
     for (const u of s.units) this.giveBack(u);
     for (const d of s.shop) if (d) this.pool.set(d, this.pool.get(d)! + 1);
     s.units = [];
     s.shop = s.shop.map(() => null);
     const rest = this.alive();
-    if (rest.length === 1) rest[0].place = 1;
+    if (rest.length === 1) { rest[0].place = 1; rest[0].final = rest[0].units.filter((u) => u.slot >= BENCH); }
     if (rest.length <= 1) this.over = true;
     this.version++;
   }

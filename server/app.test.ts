@@ -111,3 +111,31 @@ test('a várólista nem vág ketté csapatot', () => {
   assert.equal(l.match(4), null);
   assert.equal(l.tick(1001)[0].players.filter((p) => p.bot).length, 2);
 });
+
+test('rangsorolt meccs: helyezés, LP, meccstörténet; profil csak barátnak', async () => {
+  const a = await player('Ranked_A');
+  const b = await player('Ranked_B');
+  assert.equal((await a.do('queue.join', { mode: 'ranked' })).status, 200);
+  await until(() => a.game);
+  await a.do('match.leave');
+  const { cookie } = await post('login', { name: 'Ranked_A', password: 'teszt-jelszo' });
+  let prof: any = null;
+  for (let i = 0; i < 100 && !prof?.history?.length; i++) {
+    prof = await (await fetch(`http://${base}/api/profile`, { headers: { cookie } })).json();
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  assert.equal(prof.history.length, 1);
+  assert.equal(prof.history[0].mode, 'ranked');
+  assert.equal(prof.history[0].place, 4, 'feladás: utolsó hely a 4 fős meccsben');
+  assert.ok(prof.history[0].lp > 0, 'besorolómeccsen nincs LP-veszteség');
+  assert.equal(prof.rank.games, 1);
+  assert.equal(prof.level, 1);
+  assert.ok(prof.xp > 0);
+  // Nem barát profilja nem nyitható meg
+  const other = await fetch(`http://${base}/api/profile?name=Ranked_B`, { headers: { cookie } });
+  assert.equal(other.status, 404);
+  assert.equal((await a.do('profile.avatar', { avatar: 'soki' })).status, 200);
+  assert.equal((await a.do('profile.avatar', { avatar: '../x' })).status, 400);
+  b.ws.close();
+  a.ws.close();
+});
