@@ -10,5 +10,6 @@ createApp({
   matchSize: Number(env.MATCH_SIZE ?? 8),
   botsAfter: Number(env.BOTS_AFTER_SECONDS ?? 20) * 1000,
   secureCookie: env.COOKIE_SECURE === '1',
+  trustProxy: env.TRUST_PROXY === '1',
   staticDir: 'client/dist',
 }).server.listen(port, env.HOST ?? '127.0.0.1', () => console.log(`BuiTactics szerver: http://localhost:${port}`));

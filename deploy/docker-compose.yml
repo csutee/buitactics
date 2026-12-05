@@ -1,0 +1,36 @@
+# Éles futtatás a VPS-en: a játék és előtte a Caddy (automatikus HTTPS).
+# A VPS-en a ~/buitactics mappában fut; a .env fájlban kell megadni a DOMAIN-t.
+services:
+  app:
+    image: ghcr.io/csutee/buitactics:latest
+    restart: unless-stopped
+    environment:
+      COOKIE_SECURE: "1"
+      # A valódi kliens-IP a Caddytől jön (X-Forwarded-For); a 3001-es port kívülről nem érhető el
+      TRUST_PROXY: "1"
+      BOTS_AFTER_SECONDS: ${BOTS_AFTER_SECONDS:-20}
+    volumes:
+      - buitactics-data:/app/data
+    expose:
+      - "3001"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Add meg a DOMAIN-t a .env fájlban}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  buitactics-data:
+  caddy-data:
+  caddy-config:

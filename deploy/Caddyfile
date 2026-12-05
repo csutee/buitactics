@@ -1,0 +1,5 @@
+# A Caddy magától kér és megújít HTTPS-tanúsítványt a Let's Encrypttől, és a WebSocketet is továbbítja.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3001
+}

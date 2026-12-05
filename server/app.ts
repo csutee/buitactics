@@ -16,6 +16,8 @@ type Options = {
   botsAfter?: number;
   graceMs?: number;
   authPerMinute?: number;
+  /** Proxy (Caddy) mögött: a kliens IP-je az X-Forwarded-For fejlécből jön. Csak akkor kapcsold be, ha a port kívülről nem érhető el. */
+  trustProxy?: boolean;
   secureCookie?: boolean;
   staticDir?: string;
 };
@@ -234,7 +236,8 @@ export function createApp(o: Options) {
     const b = await readBody(req);
 
     if (path === 'register' || path === 'login') {
-      const ip = req.socket.remoteAddress ?? '';
+      const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+      const ip = (o.trustProxy && forwarded) || req.socket.remoteAddress || '';
       const n = (attempts.get(ip) ?? 0) + 1;
       attempts.set(ip, n);
       if (n > (o.authPerMinute ?? 30)) return send(res, 429, { error: 'Túl sok próbálkozás. Várj egy percet.' });
