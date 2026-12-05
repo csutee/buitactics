@@ -218,8 +218,9 @@ export class Arena {
         const tag = document.createElement('div');
         tag.className = `unit-tag${x.enemy ? ' enemy' : ''}`;
         tag.innerHTML = x.label ? `<b>${x.level ? `<s>${x.level}</s>` : ''}${esc(x.label)}</b>${x.life === undefined ? '' : `<i class="hp life"><i style="width:${x.life}%"></i></i>`}` :
-          `<span>${x.items.map((it) => `<span class="tile t-${it}">${ITEMS[it].icon}</span>`).join('')}</span>` +
-          (x.unit ? `<div class="hpbar">${starBadge(x.star)}<span class="meter"><i class="hp"><i></i></i>${x.maxMana ? '<i class="mana"><i></i></i>' : ''}</span></div>` : '');
+          // Mint a TFT-ben: fölül a csík, alatta a tárgyak
+          (x.unit ? `<div class="hpbar">${starBadge(x.star)}<span class="meter"><i class="hp"><i></i></i>${x.maxMana ? '<i class="mana"><i></i></i>' : ''}</span></div>` : '') +
+          `<span>${x.items.map((it) => `<span class="tile t-${it}">${ITEMS[it].icon}</span>`).join('')}</span>`;
         this.host.append(tag);
         e = {
           key: x.key, look, group, tag, unit: x.unit, from: x.pos.clone(), to: x.pos.clone(), moveAt: 0, moveMs: 1,

@@ -31,7 +31,7 @@
 .unit-tag > b s { text-decoration: none; background: #0b1a20; border: 1px solid #b08d4a; border-radius: 3px; padding: 0 4px; margin: 0 5px 0 -3px; }
 .unit-tag > i.life { display: block; width: 74px; height: 7px; background: #141015; border: 1px solid #141015; }
 .unit-tag > i.life > i { display: block; height: 100%; background: #4fd39a; }
-.unit-tag > span { display: flex; gap: 1px; margin-bottom: 1px; }
+.unit-tag > span { display: flex; gap: 1px; margin-top: 1px; }
 .unit-tag > span .tile { width: 17px; height: 17px; font-size: 11px; }
 
 /* Költségszínek: 1 szürke, 2 zöld, 3 kék, 4 lila, 5 sárga */
