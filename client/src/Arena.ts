@@ -17,6 +17,10 @@ type Handlers = {
 type Entity = {
   key: string; look: string; group: THREE.Group; tag: HTMLDivElement; unit: Unit | null;
   from: THREE.Vector3; to: THREE.Vector3; moveAt: number; moveMs: number;
+  /** Elengedés utáni csúszás: nincs járásanimáció és fordulás. */
+  slide?: boolean;
+  /** A csúszás végén a földet érés pillanata (összenyomódáshoz) és az alap méret. */
+  landAt?: number; baseScale?: number;
   hitAt: number; castAt: number; status: string; statusUntil: number; ability: string; abilityUntil: number; lunge: THREE.Vector3 | null; stunUntil: number; dyingAt: number; lag: number; dropAt: number;
   hp: number; maxHp: number; mana: number; maxMana: number; enemy: boolean;
 };
@@ -35,6 +39,10 @@ const slotPos = (slot: number) =>
   slot < BENCH ? new THREE.Vector3((slot - 4) * 1.25, 0, 6) : cellPos(slot - BENCH + 28);
 /** Az életerőcsík beosztása: ennyi életerőnként egy vonás. */
 const HP_TICK = 300;
+/** Lerakás: csúszás a hexára, földet érés rugózása, és a gyűrű szétfutása (ms). */
+const DROP_MS = 70;
+const LAND_MS = 180;
+const PULSE_MS = 420;
 // Tempó, a TFT-hez igazítva: lassabb, súlyosabb ütések, látható repülés, és csak becsapódáskor fogy az életerő.
 const SWING_MS = 560;
 const IMPACT = 0.45; // az ütés hányadánál csapódik be
@@ -61,6 +69,8 @@ export class Arena {
   private entities = new Map<string, Entity>();
   private shots: Shot[] = [];
   private spins: Spin[] = [];
+  /** Lerakáskor a hexán szétfutó, halványuló gyűrű. */
+  private pulses: { mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; at: number }[] = [];
   private map: ReturnType<typeof buildScenery>;
   /** A saját játékosfigura helye; csak helyben, jobb gombbal mozgatható. */
   private legend = new THREE.Vector3(-8.1, 0, 3.9);
@@ -69,7 +79,7 @@ export class Arena {
   private battle: Battle | null = null;
   private played = 0;
   private skew = 0;
-  private drag: { entity: Entity; x: number; y: number; moved: boolean } | null = null;
+  private drag: { entity: Entity; x: number; y: number; moved: boolean; dx: number; dz: number; h: number } | null = null;
   private ray = new THREE.Raycaster();
   private inspected: Entity | null = null;
 
@@ -262,6 +272,7 @@ export class Arena {
     e.to.copy(to);
     e.moveAt = at;
     e.moveMs = ms;
+    e.slide = false;
     if (ms > 1) e.group.rotation.y = Math.atan2(to.x - e.from.x, to.z - e.from.z);
   }
 
@@ -423,7 +434,16 @@ export class Arena {
     const v = new THREE.Vector3();
     for (const e of this.entities.values()) {
       if (this.drag?.entity !== e) {
-        e.group.position.lerpVectors(e.from, e.to, Math.min(1, Math.max(0, (now - e.moveAt) / e.moveMs)));
+        const t = Math.min(1, Math.max(0, (now - e.moveAt) / e.moveMs));
+        e.group.position.lerpVectors(e.from, e.to, t);
+        if (e.slide && e.landAt !== undefined && e.baseScale !== undefined) {
+          // Kis ív a levegőben, aztán földet érve összenyomódik és visszarugózik.
+          e.group.position.y += Math.sin(t * Math.PI) * 0.15;
+          const k = (now - e.landAt) / LAND_MS;
+          const s = k >= 0 && k < 1 ? Math.sin(k * Math.PI) * (1 - k) * 0.1 : 0;
+          e.group.scale.set(e.baseScale * (1 + s * 0.5), e.baseScale * (1 - s), e.baseScale * (1 + s * 0.5));
+          if (k >= 1) e.landAt = undefined;
+        }
         const p = (now - e.hitAt) / SWING_MS;
         if (e.lunge && p >= 0 && p < 1) {
           const push = p < IMPACT ? -0.1 * Math.sin((p / IMPACT) * Math.PI / 2) : -0.1 + 0.42 * Math.sin(((p - IMPACT) / (1 - IMPACT)) * Math.PI) + 0.1 * ((p - IMPACT) / (1 - IMPACT));
@@ -446,7 +466,7 @@ export class Arena {
         aura.material.opacity = 0.1 + 0.1 * (0.5 + 0.5 * Math.sin(now / 160));
       }
       animateFigure(e.group, now % 1e7, {
-        moving: e.moveMs > 1 && now - e.moveAt < e.moveMs + 60,
+        moving: !e.slide && e.moveMs > 1 && now - e.moveAt < e.moveMs + 60,
         attack: (now - e.hitAt) / SWING_MS, cast: (now - e.castAt) / 700, stunned: now < e.stunUntil,
         dancing: e.ability === 'dance' && now < e.abilityUntil, spinning: e.ability === 'key' && now < e.abilityUntil, resting: e.ability === 'heal' && now < e.abilityUntil,
       });
@@ -475,6 +495,18 @@ export class Arena {
       s.mesh.position.y = s.from === s.to ? 2 + Math.sin(p * Math.PI) * 1.6 : 1.1;
       if (s.from === s.to) s.mesh.rotation.x = p * 25;
       else if (s.mesh instanceof THREE.Group) s.mesh.rotation.set(p * 9, p * 6, 0);
+      return true;
+    });
+    this.pulses = this.pulses.filter((r) => {
+      const p = (now - r.at) / PULSE_MS;
+      if (p >= 1) {
+        this.scene.remove(r.mesh);
+        dispose(r.mesh);
+        return false;
+      }
+      const q = Math.max(0, p);
+      r.mesh.scale.setScalar(1 + q * 1.1);
+      r.mesh.material.opacity = p < 0 ? 0 : 0.9 * (1 - q) * (1 - q);
       return true;
     });
     this.spins = this.spins.filter((s) => {
@@ -548,8 +580,13 @@ export class Arena {
     this.on.inspect(entity?.unit ?? null);
     const locked = this.view.phase !== 'planning' && (entity?.unit?.slot ?? 0) >= BENCH;
     if (!entity?.unit || entity.unit.uid < 0 || ev.button !== 0 || locked || this.view.watching !== this.view.me) return;
-    this.drag = { entity, x: ev.clientX, y: ev.clientY, moved: false };
+    // A megfogási pont és a hős talppontja közti eltolás: húzáskor a hős nem ugrik a kurzorhoz.
+    const p = this.ground(ev.clientX, ev.clientY);
+    const pos = entity.group.position;
+    this.drag = { entity, x: ev.clientX, y: ev.clientY, moved: false, dx: p ? pos.x - p.x : 0, dz: p ? pos.z - p.z : 0, h: pos.y };
     this.renderer.domElement.setPointerCapture(ev.pointerId);
+    this.map.hexes.visible = this.view.phase === 'planning';
+    this.map.showMarker(this.slotAt(ev.clientX, ev.clientY));
   };
 
   private moving = (ev: PointerEvent) => {
@@ -558,11 +595,10 @@ export class Arena {
     if (!d.moved) {
       if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 6) return;
       d.moved = true;
-      this.map.hexes.visible = this.view!.phase === 'planning';
       this.on.dragging(d.entity.unit);
     }
     const p = this.ground(ev.clientX, ev.clientY);
-    if (p) d.entity.group.position.set(p.x, 0.5, p.z);
+    if (p) d.entity.group.position.set(p.x + d.dx, d.h, p.z + d.dz);
     const slot = this.slotAt(ev.clientX, ev.clientY);
     this.map.showMarker(slot);
   };
@@ -574,7 +610,23 @@ export class Arena {
     if (!d?.moved || !unit) return;
     if (document.elementsFromPoint(ev.clientX, ev.clientY).some((e) => e.classList.contains('shopbar'))) return this.on.sell(unit.uid);
     const slot = this.slotAt(ev.clientX, ev.clientY);
-    if (slot !== null && slot !== unit.slot) this.on.move(unit.uid, slot);
+    // Az elengedés helyéről csúszik a célhelyre (vagy vissza), nem ugrik előbb a régi helyére.
+    const target = slot !== null && slot !== unit.slot ? slot : unit.slot;
+    d.entity.to.set(NaN, 0, NaN);
+    const facing = d.entity.group.rotation.y;
+    const now = this.now();
+    this.glide(d.entity, slotPos(target), DROP_MS, now);
+    d.entity.group.rotation.y = facing;
+    d.entity.slide = true;
+    d.entity.landAt = now + DROP_MS;
+    d.entity.baseScale ??= d.entity.group.scale.x;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(SIZE * 0.3, SIZE * 0.42, 6, 1, Math.PI / 6),
+      new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.copy(slotPos(target)).setY(0.05);
+    this.scene.add(ring);
+    this.pulses.push({ mesh: ring, at: now + DROP_MS });
+    if (target !== unit.slot) this.on.move(unit.uid, target);
   };
 
   private endDrag() {
