@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Markoló kéz: egység vagy tárgy húzása közben -->
+  <path d="M6 10.5 Q6 8.6 7.7 8.6 Q8.4 7.2 9.9 7.6 Q10.8 6.4 12.3 7 Q13.4 6.1 14.8 7 Q16.6 7.2 16.6 9.2 L16.6 14 Q16.6 19 11.8 19 L10.6 19 Q7.4 19 6.4 16 L5 12.6 Q4.6 11.2 6 10.5 Z"
+    fill="#d9b25c" stroke="#24150c" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M9.9 8.2 L9.9 11 M12.3 7.6 L12.3 11 M14.8 7.6 L14.8 11" stroke="#24150c" stroke-width="1.1" stroke-linecap="round"/>
+  <path d="M7.2 11.6 Q7.4 9.8 8.4 9.6" fill="none" stroke="#fff1c2" stroke-width="1" stroke-linecap="round" opacity=".8"/>
+</svg>

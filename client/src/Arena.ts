@@ -61,6 +61,7 @@ export function starBadge(star: number) {
   return `<svg class="rank s${star}" viewBox="0 0 14 14" aria-label="${star} csillag"><polygon points="7,0.6 13.4,7 7,13.4 0.6,7"/><polygon class="hole" points="7,4 10,7 7,10 4,7"/><rect class="nub" x="10.6" y="3.2" width="1.6" height="1.6"/><rect class="nub" x="10.6" y="9.2" width="1.6" height="1.6"/></svg>`;
 }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const itemTiles = (items: string[]) => items.map((it) => `<span class="tile t-${it}">${ITEMS[it].icon}</span>`).join('');
 
 export class Arena {
   private renderer: THREE.WebGLRenderer;
@@ -170,9 +171,14 @@ export class Arena {
     if (fight) {
       for (const f of fight.fighters) {
         const cell = view.battleSide ? 55 - f.cell : f.cell;
+        const pos = cellPos(cell);
+        // A saját harcos a kezdőmezője alapján a táblás egységünk: harc közben is lehet rá tárgyat húzni.
+        const own = f.side === view.battleSide && view.watching === view.me && !f.summoned
+          ? view.units.find((u) => u.slot >= BENCH && u.def === f.def && slotPos(u.slot).distanceTo(pos) < 0.01) : undefined;
         list.push({
-          key: `b${fight.id}-${f.id}`, def: f.def, star: f.star, items: f.items, pos: cellPos(cell),
-          unit: { uid: -1, def: f.def, star: f.star, items: f.items, slot: -1 }, enemy: f.side !== view.battleSide,
+          // A saját harcos a most viselt tárgyait mutatja: a harc közben felrakott is rögtön látszik.
+          key: `b${fight.id}-${f.id}`, def: f.def, star: f.star, items: own?.items ?? f.items, pos,
+          unit: own ?? { uid: -1, def: f.def, star: f.star, items: f.items, slot: -1 }, enemy: f.side !== view.battleSide,
           hp: f.hp, maxHp: f.maxHp, mana: f.mana, maxMana: f.maxMana,
         });
       }
@@ -215,7 +221,10 @@ export class Arena {
     const keep = new Set(list.map((x) => x.key));
     for (const [key, e] of this.entities) if (!keep.has(key)) this.remove(e);
     for (const x of list) {
-      const look = `${x.def}/${x.star}/${x.items}/${x.enemy}/${x.level}/${x.life}`;
+      // Harcosnál a tárgyak nem részei a kinézetnek: harc közben felrakott tárgytól ne épüljön újra
+      // (az elrontaná a visszajátszott állást), a tárgysor lent helyben frissül.
+      const fighter = x.key.startsWith('b');
+      const look = `${x.def}/${x.star}/${fighter ? '' : x.items}/${x.enemy}/${x.level}/${x.life}`;
       let e = this.entities.get(x.key);
       if (e && e.look !== look) { this.remove(e); e = undefined; }
       if (!e) {
@@ -237,7 +246,7 @@ export class Arena {
         tag.innerHTML = x.label ? `<b>${x.level ? `<s>${x.level}</s>` : ''}${esc(x.label)}</b>${x.life === undefined ? '' : `<i class="hp life"><i style="width:${x.life}%"></i></i>`}` :
           // Mint a TFT-ben: fölül a csík, alatta a tárgyak
           (x.unit ? `<div class="hpbar">${starBadge(x.star)}<span class="meter"><i class="hp"><i></i></i>${x.maxMana ? '<i class="mana"><i></i></i>' : ''}</span></div>` : '') +
-          `<span>${x.items.map((it) => `<span class="tile t-${it}">${ITEMS[it].icon}</span>`).join('')}</span>`;
+          `<span class="worn">${itemTiles(x.items)}</span>`;
         this.host.append(tag);
         e = {
           key: x.key, look, group, tag, unit: x.unit, from: x.pos.clone(), to: x.pos.clone(), moveAt: 0, moveMs: 1,
@@ -246,6 +255,11 @@ export class Arena {
         this.entities.set(x.key, e);
       }
       e.unit = x.unit;
+      if (fighter) {
+        const row = e.tag.querySelector<HTMLElement>(':scope > .worn');
+        const html = itemTiles(x.items);
+        if (row && row.innerHTML !== html) row.innerHTML = html;
+      }
       // Tervezéskor a tárgyak változtathatják a maximumot; harcban az események vezetik.
       if (x.unit && x.unit.uid !== -1 && !x.key.startsWith('b')) { e.hp = x.hp; e.maxHp = x.maxHp; }
       if (glide || x.unit?.slot !== -1) this.glide(e, x.pos, glide || 1, this.now());
@@ -572,6 +586,15 @@ export class Arena {
       const own = this.entities.get(`p${this.view.me}`);
       if (!p || !own) return;
       this.legend.set(THREE.MathUtils.clamp(p.x, -8.4, 8.4), 0, THREE.MathUtils.clamp(p.z, -6.8, 6.8));
+      // Visszajelzés a kattintás helyén: két kör fut ki egymás után, mint egy hullám.
+      for (const [delay, r] of [[0, 0.22], [110, 0.14]]) {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.06, 32),
+          new THREE.MeshBasicMaterial({ color: '#7fe6ff', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.copy(this.legend).setY(0.06);
+        this.scene.add(ring);
+        this.pulses.push({ mesh: ring, at: this.now() + delay });
+      }
       this.glide(own, this.legend, this.legend.distanceTo(own.group.position) * 170, this.now());
       return;
     }
@@ -586,7 +609,7 @@ export class Arena {
     this.drag = { entity, x: ev.clientX, y: ev.clientY, moved: false, dx: p ? pos.x - p.x : 0, dz: p ? pos.z - p.z : 0, h: pos.y };
     this.renderer.domElement.setPointerCapture(ev.pointerId);
     this.map.hexes.visible = this.view.phase === 'planning';
-    this.map.showMarker(this.slotAt(ev.clientX, ev.clientY));
+    this.map.showMarker(this.dropSlot(ev.clientX, ev.clientY));
   };
 
   private moving = (ev: PointerEvent) => {
@@ -599,17 +622,32 @@ export class Arena {
     }
     const p = this.ground(ev.clientX, ev.clientY);
     if (p) d.entity.group.position.set(p.x + d.dx, d.h, p.z + d.dz);
-    const slot = this.slotAt(ev.clientX, ev.clientY);
-    this.map.showMarker(slot);
+    this.map.showMarker(this.dropSlot(ev.clientX, ev.clientY));
   };
+
+  /**
+   * Ahová a húzott egység letehető, a szerver szabályai szerint: harc közben csak a kispadra,
+   * és kispadról üres táblamezőre csak addig, amíg a táblán a szintnél kevesebb egység áll.
+   */
+  private dropSlot(x: number, y: number) {
+    const slot = this.slotAt(x, y);
+    const v = this.view;
+    if (slot === null || slot < BENCH || !v) return slot;
+    if (v.phase !== 'planning') return null;
+    const from = this.drag?.entity.unit?.slot ?? 0;
+    const taken = v.units.some((u) => u.slot === slot);
+    const full = v.units.filter((u) => u.slot >= BENCH).length >= (v.players[v.me]?.level ?? Infinity);
+    return from < BENCH && !taken && full ? null : slot;
+  }
 
   private up = (ev: PointerEvent) => {
     const d = this.drag;
     const unit = d?.entity.unit;
+    // A célhely a húzás lezárása előtt: a szabály a húzott egység helyétől függ.
+    const slot = this.dropSlot(ev.clientX, ev.clientY);
     this.endDrag();
     if (!d?.moved || !unit) return;
     if (document.elementsFromPoint(ev.clientX, ev.clientY).some((e) => e.classList.contains('shopbar'))) return this.on.sell(unit.uid);
-    const slot = this.slotAt(ev.clientX, ev.clientY);
     // Az elengedés helyéről csúszik a célhelyre (vagy vissza), nem ugrik előbb a régi helyére.
     const target = slot !== null && slot !== unit.slot ? slot : unit.slot;
     d.entity.to.set(NaN, 0, NaN);
@@ -620,7 +658,10 @@ export class Arena {
     d.entity.slide = true;
     d.entity.landAt = now + DROP_MS;
     d.entity.baseScale ??= d.entity.group.scale.x;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(SIZE * 0.3, SIZE * 0.42, 6, 1, Math.PI / 6),
+    // A kispadon négyzetes, a táblán hatszögletű a felvillanás, a cella alakja szerint.
+    const ring = new THREE.Mesh(target < BENCH
+      ? new THREE.RingGeometry(SIZE * 0.3, SIZE * 0.42, 4, 1, Math.PI / 4)
+      : new THREE.RingGeometry(SIZE * 0.3, SIZE * 0.42, 6, 1, Math.PI / 6),
       new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.copy(slotPos(target)).setY(0.05);

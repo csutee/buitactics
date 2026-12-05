@@ -101,7 +101,7 @@ function App() {
           ? <><Home state={state} act={act} skew={skew} profile={profile} openProfile={setProfile} /><Social state={state} act={act} skew={skew} openProfile={setProfile} /></>
           : <main><h1>Bui<br />Tactics</h1>{state === null && <Auth act={act} />}</main>}
       </div>}
-      <div className="notices" role="alert">
+      <div className={state?.match ? 'notices in-game' : 'notices'} role="alert">
         {!connected && <p>Megszakadt a kapcsolat, újracsatlakozás…</p>}
         {error && <p>{error}</p>}
       </div>

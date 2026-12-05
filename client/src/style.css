@@ -93,6 +93,8 @@ aside form { display: flex; gap: 8px; }
 .auth .link { background: none; color: var(--muted); text-decoration: underline; }
 
 .notices { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 9; display: grid; gap: 6px; max-width: calc(100% - 32px); }
+/* Meccs közben a felső HUD-ot ne takarja: a bolt fölött jelenik meg. */
+.notices.in-game { top: auto; bottom: 176px; pointer-events: none; }
 .notices p { background: #a5262d; padding: 10px 16px; border-radius: 8px; }
 
 @media (max-width: 1150px) {

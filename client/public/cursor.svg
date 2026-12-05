@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Kis arany nyíl sötét körvonallal, a HUD kereteihez illően -->
+  <path d="M3 2 L3 18 L7.2 14.2 L10 20.5 L12.8 19.3 L10.1 13.1 L15.8 13.1 Z" fill="#d9b25c" stroke="#24150c" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M4.6 5.2 L4.6 14.4 L7 12.2" fill="none" stroke="#fff1c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>
+</svg>

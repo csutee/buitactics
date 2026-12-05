@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
   COMPONENTS, ITEMS, MAX_LEVEL, combine, MOBS, ODDS, SHOP_UNITS, TRAITS, activeTraits, STAR_AD, STAR_HP, UNITS, XP_NEED, interest, roundKind, roundsIn, sellValue, streakGold,
   type GameAction, type GameView, type Unit,
@@ -42,8 +42,8 @@ function traitLevel(id: string, tier: number) {
   return ['bronze', 'silver', 'gold'].slice(-tiers.length)[tier - 1];
 }
 
-type Tip = { title: ReactNode; body: ReactNode; x: number; y: number };
-type ShowTip = (tip: Omit<Tip, 'x' | 'y'> | null) => (e: ReactPointerEvent) => void;
+type Tip = { title: ReactNode; body: ReactNode; x: number; y: number; left: number };
+type ShowTip = (tip: Omit<Tip, 'x' | 'y' | 'left'> | null) => (e: ReactPointerEvent) => void;
 
 /** A jelleg leírása, fokozatai (az elért kiemelve) és a hősei, mint a TFT-ben. */
 function traitTip(id: string, count: number, tier: number, have: Set<string>) {
@@ -99,8 +99,18 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
   const showTip: ShowTip = (t) => (e) => {
     if (!t) return setTip(null);
     const r = e.currentTarget.getBoundingClientRect();
-    setTip({ ...t, x: r.right + 8, y: r.top });
+    setTip({ ...t, x: r.right + 8, y: r.top, left: r.left });
   };
+  // Ha jobbra vagy lent kilógna, az elem bal oldalára kerül, illetve feljebb csúszik.
+  const tipBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = tipBox.current;
+    if (!el || !tip) return;
+    const { width, height } = el.getBoundingClientRect();
+    const x = tip.x + width > innerWidth - 8 ? tip.left - width - 8 : tip.x;
+    el.style.left = `${Math.max(8, x)}px`;
+    el.style.top = `${Math.max(8, Math.min(tip.y, innerHeight - height - 8))}px`;
+  }, [tip]);
   const [spawn, setSpawn] = useState<{ star: number; enemy: boolean }>({ star: 1, enemy: false });
 
   // A szerver friss adatát mutatjuk: az egység közben szintet léphetett vagy eltűnhetett.
@@ -150,6 +160,12 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (feed.game?.sandbox) return;
       const k = e.key.toLowerCase();
+      // Szóköz: vissza a saját táblára. Az alapértelmezést elnyeljük, különben a fókuszban lévő gombot is megnyomná.
+      if (k === ' ' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault();
+        const g = feed.game;
+        if (g && g.watching !== g.me) act({ type: 'watch', idx: g.me });
+      }
       if (k === 'd') act({ type: 'reroll' });
       if (k === 'f') act({ type: 'xp' });
       if (k === 'e' && selected && selected.uid > 0) { act({ type: 'sell', uid: selected.uid }); setSelected(null); }
@@ -209,7 +225,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
   // Saját oldalra csak hős, az ellenfélére hős vagy szörny.
   const roster = spawn.enemy ? [...MOBS, ...SHOP_UNITS] : SHOP_UNITS;
   return (
-    <div className="game">
+    <div className={dragged || item ? 'game grabbing' : 'game'}>
       <div className="arena" ref={host} />
       {broken && <p className="center">A játékhoz WebGL kell, de ez a böngésző nem támogatja.</p>}
       {g && me && (
@@ -235,7 +251,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
             <div className="time"><i style={{ width: `${(100 * left) / Math.max(1, g.endsAt - g.startedAt)}%` }} /></div>
             <p>{PHASE[g.phase]}{g.opponent && `: ${g.players[g.watching].name} – ${g.opponent}`}</p>
             {g.phase === 'carousel' && <p>Kattints a padlóra, és fuss neki annak a hősnek, akit szeretnél.</p>}
-            {g.watching !== g.me && <button onClick={() => act({ type: 'watch', idx: g.me })}>Vissza a saját tábládra</button>}
+            {g.watching !== g.me && <button onClick={() => act({ type: 'watch', idx: g.me })} title="Szóköz">Vissza a saját tábládra</button>}
           </div>}
 
           {g.outcome && (
@@ -281,7 +297,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
             </div>
           )}
           {tip && !item && (
-            <div className="tip" style={{ left: tip.x, top: tip.y }} role="tooltip">
+            <div ref={tipBox} className="tip" style={{ left: tip.x, top: tip.y }} role="tooltip">
               <h4>{tip.title}</h4>
               {tip.body}
             </div>
@@ -304,14 +320,16 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
             const maxHp = live?.maxHp ?? Math.round(info.hp * STAR_HP[selected.star]);
             const hp = live?.hp ?? maxHp;
             const mana = live?.mana ?? 0;
+            // A panel minden eleme a játék saját buborékját mutatja, nem a böngésző lassú title-jét.
+            const hint = (title: ReactNode, body: ReactNode) => ({ onPointerEnter: showTip({ title, body }), onPointerLeave: showTip(null) });
             return (
               <aside className={`unit-panel c${info.cost || 1}`} aria-label={`${info.name} adatai`}>
-                <button className="close" aria-label="Bezárás" onClick={() => setSelected(null)}>×</button>
+                <button className="close" aria-label="Bezárás" onClick={() => { setSelected(null); setTip(null); }}>×</button>
                 <div className="banner">
                   {faces[selected.def] && <img src={faces[selected.def]} alt="" />}
-                  <ul>{(info.traits ?? []).map((t) => <li key={t} title={TRAITS[t].text}><span>{TRAITS[t].icon}</span>{TRAITS[t].name}</li>)}</ul>
+                  <ul>{(info.traits ?? []).map((t) => <li key={t} {...hint(<>{TRAITS[t].icon} {TRAITS[t].name}</>, <p>{TRAITS[t].text}</p>)}><span>{TRAITS[t].icon}</span>{TRAITS[t].name}</li>)}</ul>
                 </div>
-                <div className="title">
+                <div className="title" {...hint(info.name, <><p>{(info.traits ?? []).map((t) => TRAITS[t].name).join(' · ') || 'Nincs jellege'}</p><p className="hint">{info.cost > 0 ? `Ár: ${info.cost} arany · ` : ''}{selected.star} csillag</p></>)}>
                   <b>{info.name}</b>
                   <span className="stars">{'★'.repeat(selected.star)}</span>
                   {info.cost > 0 && <span className="cost">🪙 {info.cost}</span>}
@@ -319,22 +337,22 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                 <div className="bar hp"><i style={{ width: `${(100 * hp) / maxHp}%` }} /><span>{hp} / {maxHp}</span></div>
                 <div className="bar mana"><i style={{ width: `${info.mana ? (100 * mana) / info.mana : 0}%` }} /><span>{info.mana ? `${mana} / ${info.mana}` : 'Nincs mana'}</span></div>
                 <div className="row">
-                  <div className="skill" title={info.text}><span>✦</span><small>{info.skill ?? 'Alaptámadás'}</small></div>
-                  <div className="fact"><b>{info.range > 1 ? '◎' : '⬢'}</b><small>{info.range > 1 ? 'Hátsó sor' : 'Első sor'}</small></div>
-                  <div className="fact"><b>➶</b><small>{info.range} hexa</small></div>
+                  <div className="skill" {...hint(<>✦ {info.skill ?? 'Alaptámadás'}</>, <p>{info.text ?? 'Nincs képessége, csak alaptámadással harcol.'}</p>)}><span>✦</span><small>{info.skill ?? 'Alaptámadás'}</small></div>
+                  <div className="fact" {...hint(info.range > 1 ? 'Hátsó sor' : 'Első sor', <p>{info.range > 1 ? 'Távolsági egység: a hátsó sorokba érdemes tenni.' : 'Közelharcos: az első sorokba érdemes tenni.'}</p>)}><b>{info.range > 1 ? '◎' : '⬢'}</b><small>{info.range > 1 ? 'Hátsó sor' : 'Első sor'}</small></div>
+                  <div className="fact" {...hint('Hatótáv', <p>{info.range} hexányi távolságból támad.</p>)}><b>➶</b><small>{info.range} hexa</small></div>
                 </div>
                 <div className="slots">
                   {[0, 1, 2].map((i) => {
                     const it = selected.items[i];
-                    return it ? <span key={i} className={`tile t-${it}`} title={`${ITEMS[it].name}: ${ITEMS[it].text}`}>{ITEMS[it].icon}</span> : <span key={i} />;
+                    return it ? <span key={i} className={`tile t-${it}`} {...hint(<>{ITEMS[it].icon} {ITEMS[it].name}</>, <p>{ITEMS[it].text}</p>)}>{ITEMS[it].icon}</span> : <span key={i} />;
                   })}
                 </div>
                 {info.text && <p className="desc"><b>{info.skill}:</b> {info.text}</p>}
                 <div className="stats">
-                  <span title="Sebzés">🗡️<b>{Math.round(info.ad * STAR_AD[selected.star])}</b></span>
-                  <span title="Támadási sebesség">🏹<b>{info.roams ? '–' : info.speed}</b></span>
-                  <span title="Páncél">🛡️<b>{info.armor}</b></span>
-                  <span title="Kritikus esély">🎯<b>25%</b></span>
+                  <span {...hint('Sebzés', <p>Egy alaptámadás sebzése.</p>)}>🗡️<b>{Math.round(info.ad * STAR_AD[selected.star])}</b></span>
+                  <span {...hint('Támadási sebesség', <p>Támadások másodpercenként.</p>)}>🏹<b>{info.roams ? '–' : info.speed}</b></span>
+                  <span {...hint('Páncél', <p>Csökkenti az elszenvedett fizikai sebzést.</p>)}>🛡️<b>{info.armor}</b></span>
+                  <span {...hint('Kritikus esély', <p>Ennyi eséllyel üt kritikusat.</p>)}>🎯<b>25%</b></span>
                 </div>
                 {!sandbox && selected.uid > 0 && g.watching === g.me && <small className="sell-hint">Eladás: {sellValue(selected.def, selected.star)} arany (E)</small>}
                 {sandbox && planning && (selected.uid > 0 || g.enemy.some((u) => u.uid === selected.uid)) && (

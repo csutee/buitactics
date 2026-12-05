@@ -334,6 +334,11 @@ export function buildScenery(scene: THREE.Scene, cellPos: Place, slotPos: Place,
   marker.rotation.x = -Math.PI / 2;
   marker.visible = false;
   scene.add(marker);
+  // A kispad cellái téglalapok, ott a jelölő is az.
+  const benchMarker = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.1), marker.material);
+  benchMarker.rotation.x = -Math.PI / 2;
+  benchMarker.visible = false;
+  scene.add(benchMarker);
 
   // Carousel gyűrűje
   const ring = new THREE.Group();
@@ -346,8 +351,10 @@ export function buildScenery(scene: THREE.Scene, cellPos: Place, slotPos: Place,
   return {
     hexes, marker, ring,
     showMarker(slot: number | null) {
-      marker.visible = slot !== null;
-      if (slot !== null) marker.position.copy(slotPos(slot)).setY(0.03);
+      const m = slot !== null && slot < BENCH ? benchMarker : marker;
+      marker.visible = benchMarker.visible = false;
+      m.visible = slot !== null;
+      if (slot !== null) m.position.copy(slotPos(slot)).setY(0.03);
     },
     setInterest(n: number) {
       tanks.forEach((t, i) => {

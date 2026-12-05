@@ -1,4 +1,9 @@
 .game { position: fixed; inset: 0; overflow: hidden; user-select: none; background: #4b2159; }
+/* Saját kurzor meccs közben; kattintható elem fölött a fényesebb változat. A hegye a (3, 2) pont. */
+.game, .game * { cursor: url(/cursor.svg) 3 2, default; }
+.game button:not(:disabled), .game .items .tile, .game [role="button"] { cursor: url(/cursor-active.svg) 3 2, pointer; }
+/* Húzás közben (egység vagy tárgy) mindenhol a markoló kéz látszik. */
+.game.grabbing, .game.grabbing * { cursor: url(/cursor-grab.svg) 11 12, grabbing !important; }
 .arena { position: absolute; inset: 0; overflow: hidden; }
 .arena canvas { display: block; touch-action: none; }
 
