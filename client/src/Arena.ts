@@ -4,7 +4,8 @@ import {
   type Battle, type BattleEvent, type CarouselView, type GameView, type PlayerView, type Unit,
 } from '../../shared/game.ts';
 import { animateFigure, dispose, makeFigure } from './figures.ts';
-import { buildScenery } from './scenery.ts';
+import { THEMES, buildScenery } from './scenery.ts';
+import type { ArenaId } from '../../shared/cosmetics.ts';
 
 const SIZE = 1.45;
 type Handlers = {
@@ -38,8 +39,11 @@ const cellPos = (cell: number) => {
   const r = Math.floor(cell / COLS);
   return new THREE.Vector3(((cell % COLS) - 3 + (r % 2 ? 0.25 : -0.25)) * SIZE, 0, (r - 3.5) * SIZE * 0.87);
 };
-const slotPos = (slot: number) =>
-  slot < BENCH ? new THREE.Vector3((slot - 4) * 1.25, 0, 6) : cellPos(slot - BENCH + 28);
+/** A vendég kispadja a tábla túloldalán, tükrözve. */
+const benchPos = (slot: number, top: boolean) => new THREE.Vector3((top ? -1 : 1) * (slot - 4) * 1.25, 0, top ? -6 : 6);
+/** Ha a nézett játékos vendégként harcol, a kispadja felül van; ezt a húzás és a jelölők is követik. */
+const side = { top: false };
+const slotPos = (slot: number) => (slot < BENCH ? benchPos(slot, side.top) : cellPos(slot - BENCH + 28));
 /** Az életerőcsík beosztása: ennyi életerőnként egy vonás. */
 const HP_TICK = 300;
 /** Lerakás: csúszás a hexára, földet érés rugózása, és a gyűrű szétfutása (ms). */
@@ -79,8 +83,12 @@ export class Arena {
   /** Lerakáskor a hexán szétfutó, halványuló gyűrű. */
   private pulses: { mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; at: number }[] = [];
   private map: ReturnType<typeof buildScenery>;
-  /** A saját játékosfigura helye; csak helyben, jobb gombbal mozgatható. */
-  private legend = new THREE.Vector3(-8.1, 0, 3.9);
+  /** A pálya (aréna) gyökere és fényei: a tábla gazdájának arénája szerint épül újra. */
+  private root = new THREE.Group();
+  private arena: ArenaId = 'neon';
+  private hemi!: THREE.HemisphereLight;
+  private sun!: THREE.DirectionalLight;
+  private boardOf = -1;
   private observer: ResizeObserver;
   private view: GameView | null = null;
   private battle: Battle | null = null;
@@ -110,15 +118,17 @@ export class Arena {
     const { scene } = this;
     scene.background = new THREE.Color('#241049');
     scene.fog = new THREE.Fog('#3a1a63', 24, 55);
-    scene.add(new THREE.HemisphereLight('#e9e2ff', '#6a3a8c', 2.5));
-    const sun = new THREE.DirectionalLight('#ffd9b8', 2.7);
+    this.hemi = new THREE.HemisphereLight('#e9e2ff', '#6a3a8c', 2.5);
+    scene.add(this.hemi);
+    const sun = (this.sun = new THREE.DirectionalLight('#ffd9b8', 2.7));
     sun.position.set(-7, 12, 5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 12, bottom: -12 });
     scene.add(sun);
 
-    this.map = buildScenery(scene, cellPos, slotPos, SIZE);
+    scene.add(this.root);
+    this.map = buildScenery(this.root, cellPos, slotPos, SIZE);
 
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
@@ -155,6 +165,25 @@ export class Arena {
 
   private now() { return Date.now() + this.skew; }
 
+  /** Másik aréna: a pálya újraépül a gazda kinézetével. */
+  private setArena(id: ArenaId) {
+    if (id === this.arena || !THEMES[id]) return;
+    this.arena = id;
+    const th = THEMES[id];
+    const visible = { ring: this.map.ring.visible };
+    this.scene.remove(this.root);
+    dispose(this.root);
+    this.root = new THREE.Group();
+    this.scene.add(this.root);
+    this.map = buildScenery(this.root, cellPos, slotPos, SIZE, th);
+    this.map.ring.visible = visible.ring;
+    (this.scene.background as THREE.Color).set(th.bg);
+    this.scene.fog!.color.set(th.fog);
+    this.hemi.color.set(th.sky);
+    this.hemi.groundColor.set(th.ground);
+    this.sun.color.set(th.sun);
+  }
+
   // ---------- szerverállapot ----------
 
   setView(view: GameView, battle: Battle | null) {
@@ -162,6 +191,16 @@ export class Arena {
     this.view = view;
     const fight = view.battleId !== null && battle?.id === view.battleId ? battle : null;
     const carousel = view.phase === 'carousel';
+    const host = view.players[view.board];
+    if (host) this.setArena(host.arena as ArenaId);
+    // Átsétálás a másik táblára: rövid felvillanás, mint a TFT portálja
+    if (this.boardOf !== -1 && this.boardOf !== view.board) {
+      this.host.classList.remove('warp');
+      void this.host.offsetWidth;
+      this.host.classList.add('warp');
+    }
+    this.boardOf = view.board;
+    side.top = fight !== null && view.battleSide === 1;
     this.map.ring.visible = carousel;
     this.map.setInterest(interest(view.gold));
     if (carousel) { this.battle = null; this.clearSpins(); return; }
@@ -176,7 +215,8 @@ export class Arena {
     });
     if (fight) {
       for (const f of fight.fighters) {
-        const cell = view.battleSide ? 55 - f.cell : f.cell;
+        // A harc mindig a gazda nézőpontjából látszik: a vendég egységei felül vannak, mint a TFT-ben
+        const cell = f.cell;
         const pos = cellPos(cell);
         // A saját harcos a kezdőmezője alapján a táblás egységünk: harc közben is lehet rá tárgyat húzni.
         const own = f.side === view.battleSide && view.watching === view.me && !f.summoned
@@ -189,12 +229,19 @@ export class Arena {
         });
       }
     }
+    // A másik fél kispadja a tábla túloldalán; ezekhez nem lehet nyúlni
+    for (const u of view.otherBench) list.push({
+      key: `o${u.uid}`, def: u.def, star: u.star, items: u.items, pos: benchPos(u.slot, !side.top),
+      unit: { ...u, uid: -1 - u.uid }, enemy: true, ...fullHp(u), mana: 0, maxMana: 0,
+    });
     const legend = (p: PlayerView | undefined, pos: THREE.Vector3) => p && list.push({
-      key: `p${p.idx}`, def: `runner${p.idx}`, star: 1, items: [], pos, unit: null, enemy: false,
+      key: `p${p.idx}`, def: `legend:${p.legend}:${p.idx}`, star: 1, items: [], pos, unit: null, enemy: false,
       hp: 0, maxHp: 0, mana: 0, maxMana: 0, label: p.name, level: p.level, life: p.hp,
     });
-    legend(view.players[view.watching], this.legend);
-    if (fight) legend(view.players.find((p) => p.name === view.opponent || `${p.name} (szellem)` === view.opponent), new THREE.Vector3(8.1, 0, -3.9));
+    // A gazda a saját táblája helyén áll, a vendég a túloldali portálnál, tükrözve
+    if (host) legend(host, new THREE.Vector3(host.pos[0], 0, host.pos[1]));
+    const guest = view.guest === null ? undefined : view.players[view.guest];
+    if (guest) legend(guest, new THREE.Vector3(-guest.pos[0], 0, -guest.pos[1]));
     const restart = fight?.id !== this.battle?.id;
     this.battle = fight;
     this.sync(list);
@@ -217,7 +264,7 @@ export class Arena {
         return { ...base, key: `c${i}`, def: u.def, items: [u.item], pos };
       }),
       ...c.players.map((p) => ({
-        ...base, key: `p${p.idx}`, def: `runner${p.idx}`, items: [] as string[], pos: new THREE.Vector3(p.x, 0, p.z),
+        ...base, key: `p${p.idx}`, def: `legend:${this.view!.players[p.idx].legend}:${p.idx}`, items: [] as string[], pos: new THREE.Vector3(p.x, 0, p.z),
         label: this.view!.players[p.idx].name, enemy: !p.free,
       })),
     ], 110);
@@ -268,7 +315,11 @@ export class Arena {
       }
       // Tervezéskor a tárgyak változtathatják a maximumot; harcban az események vezetik.
       if (x.unit && x.unit.uid !== -1 && !x.key.startsWith('b')) { e.hp = x.hp; e.maxHp = x.maxHp; }
-      if (glide || x.unit?.slot !== -1) this.glide(e, x.pos, glide || 1, this.now());
+      // A harcosok helyét csak a visszajátszott események mozgatják. Ha itt is a kezdőmezőre küldenénk őket,
+      // minden szerverfrissítéskor (pl. aranyváltozáskor) visszaugranának oda.
+      // A kabalák sétálnak az új helyükre, a többi egység azonnal ott van
+      const walk = x.key.startsWith('p') && !glide ? Math.max(1, e.to.distanceTo(x.pos) * 170) : glide || 1;
+      if (!fighter && (glide || x.unit?.slot !== -1)) this.glide(e, x.pos, walk, this.now());
     }
   }
 
@@ -303,11 +354,11 @@ export class Arena {
     const u = get(ev.u);
     if (!u) return;
     if (ev.k === 'car') {
-      this.drive(ev.path.map((c) => cellPos(this.view!.battleSide ? 55 - c : c)), at, ev.step, ev.side === this.view!.battleSide);
+      this.drive(ev.path.map((c) => cellPos(c)), at, ev.step, ev.side === this.view!.battleSide);
       return;
     }
     if (ev.k === 'move') {
-      this.glide(u, cellPos(this.view!.battleSide ? 55 - ev.cell : ev.cell), fresh ? ev.d : 1, at);
+      this.glide(u, cellPos(ev.cell), fresh ? ev.d : 1, at);
     } else if (ev.k === 'die') {
       u.dyingAt = at + DEATH_DELAY;
       this.later(at + DEATH_DELAY, () => this.setHp(u, 0));
@@ -339,7 +390,7 @@ export class Arena {
       this.say(u, '🗝️ Pörget', at + ev.d);
     } else if (ev.k === 'wave') {
       if (!fresh) return;
-      const side = (c: number) => cellPos(this.view!.battleSide ? 55 - c : c);
+      const side = (c: number) => cellPos(c);
       const from = side(ev.cell);
       const dir = side(ev.to).sub(from).setY(0).normalize();
       this.splash(from, dir, at, ev.d, SKILL.waveLength * SIZE * 0.95);
@@ -719,18 +770,21 @@ export class Arena {
     if (ev.button === 2) {
       const p = this.ground(ev.clientX, ev.clientY);
       const own = this.entities.get(`p${this.view.me}`);
-      if (!p || !own) return;
-      this.legend.set(THREE.MathUtils.clamp(p.x, -8.4, 8.4), 0, THREE.MathUtils.clamp(p.z, -6.8, 6.8));
+      const away = this.view.guest === this.view.me;
+      if (!p || !own || (this.view.board !== this.view.me && !away)) return;
+      const spot = new THREE.Vector3(THREE.MathUtils.clamp(p.x, -8.4, 8.4), 0, THREE.MathUtils.clamp(p.z, -6.8, 6.8));
+      // A szerver a saját táblád szerint tárolja; vendégként tükrözve
+      this.on.walk(away ? -spot.x : spot.x, away ? -spot.z : spot.z);
       // Visszajelzés a kattintás helyén: két kör fut ki egymás után, mint egy hullám.
       for (const [delay, r] of [[0, 0.22], [110, 0.14]]) {
         const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.06, 32),
           new THREE.MeshBasicMaterial({ color: '#7fe6ff', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
         ring.rotation.x = -Math.PI / 2;
-        ring.position.copy(this.legend).setY(0.06);
+        ring.position.copy(spot).setY(0.06);
         this.scene.add(ring);
         this.pulses.push({ mesh: ring, at: this.now() + delay });
       }
-      this.glide(own, this.legend, this.legend.distanceTo(own.group.position) * 170, this.now());
+      this.glide(own, spot, spot.distanceTo(own.group.position) * 170, this.now());
       return;
     }
     const entity = this.entityAt(ev.clientX, ev.clientY);

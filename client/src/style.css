@@ -181,3 +181,16 @@ aside form { display: flex; gap: 8px; }
   font: 800 28px/1 system-ui, sans-serif; color: #ffe08a; text-shadow: 0 2px 0 #1c0d26, 0 0 16px #ff4fa8; white-space: nowrap;
   animation: arena-flash 2.2s ease-out forwards; }
 @keyframes arena-flash { 0% { opacity: 0; transform: translateX(-50%) scale(0.7); } 15% { opacity: 1; transform: translateX(-50%) scale(1.05); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) translateY(-20px); } }
+
+/* Kabala és aréna választó */
+.p-cosmetics { display: grid; gap: 10px; }
+.p-legends { display: flex; flex-wrap: wrap; gap: 8px; }
+.p-legends button { width: 92px; height: 104px; padding: 6px 4px; display: grid; justify-items: center; align-content: space-between; background: #0c1c22f2; border: 1px solid #2f4a52; border-radius: 6px; }
+.p-legends img { width: 76px; height: 70px; object-fit: cover; object-position: 50% 20%; }
+.p-legends small { color: #f0e6d2; font-size: 12px; }
+.p-arenas { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.p-arenas button { min-height: 86px; padding: 10px 12px; display: grid; align-content: end; gap: 2px; text-align: left; border: 2px solid #0008; border-radius: 6px; text-shadow: 0 1px 3px #000; }
+.p-arenas small { color: #fff; font-weight: 400; white-space: normal; }
+.p-legends [aria-pressed='true'], .p-arenas [aria-pressed='true'] { outline: 3px solid var(--gold); outline-offset: 1px; }
+.p-legends button:disabled, .p-arenas button:disabled { opacity: 1; cursor: default; }
+.p-legends button:disabled:not([aria-pressed='true']), .p-arenas button:disabled:not([aria-pressed='true']) { opacity: .45; }

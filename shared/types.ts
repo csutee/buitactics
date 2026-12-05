@@ -9,6 +9,7 @@ export type HistoryRow = {
 };
 export type Profile = {
   id: number; name: string; avatar: string; level: number; xp: number; need: number; self: boolean;
+  legend: string; arena: string;
   rank: RankView;
   stats: { games: number; top4: number; wins: number; avgPlace: number };
   history: HistoryRow[];
@@ -21,7 +22,7 @@ export type Friend = User & Badge & {
   /** A barát csapatának többi tagja. */
   partyWith: string[];
 };
-export type Player = { id: number | null; name: string; bot: boolean };
+export type Player = { id: number | null; name: string; bot: boolean; legend?: string; arena?: string };
 /** sandbox: egyszemélyes gyakorlópálya, kör és életerő nélkül. */
 export type Match = { id: string; startedAt: number; players: Player[]; sandbox?: boolean; mode?: Mode };
 export type State = {

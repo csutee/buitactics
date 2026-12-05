@@ -380,3 +380,25 @@ test('két alapanyag a tárgypadon összeolvad, kész tárggyal nem', () => {
   assert.throws(() => g.act(1, { type: 'forge', i: 0, j: 0 }), /nem kombinálhatók/);
   assert.deepEqual(s.items, ['belt', 'gunblade']);
 });
+
+test('PvP-ben a vendég a gazda tábláján harcol; átnézéskor a másik tárgyai látszanak', () => {
+  let now = 0;
+  const g = new Game([{ id: 1, name: 'A', bot: false, legend: 'pingvin', arena: 'jeg' }, { id: 2, name: 'B', bot: false }, ...players(0, 6).map((p, i) => ({ ...p, name: 'Bot' + i }))], 7, now);
+  while (!(g.kind === 'pvp' && g.phase === 'combat')) g.tick((now += 100));
+  const v = g.view(1, now);
+  const me = g.seats[0];
+  assert.equal(v.players[0].legend, 'pingvin');
+  assert.equal(v.players[0].arena, 'jeg');
+  if (me.side === 0) {
+    assert.equal(v.board, 0);
+    assert.equal(v.guest, me.guest);
+  } else {
+    assert.equal(v.board, me.host);
+    assert.equal(v.guest, 0);
+  }
+  g.seats[1].items = ['blade', 'tear'];
+  g.act(1, { type: 'watch', idx: 1 });
+  assert.deepEqual(g.view(1, now).items, ['blade', 'tear']);
+  g.act(1, { type: 'walk', x: 99, z: 2 });
+  assert.deepEqual(g.view(2, now).players[0].pos, [8.8, 2], 'a kabala helye a többieknek is látszik, a tábla szélén belül');
+});

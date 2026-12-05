@@ -264,6 +264,9 @@ export type Battle = {
 
 export type PlayerView = {
   idx: number; name: string; bot: boolean; hp: number; level: number; streak: number; place: number | null;
+  legend: string; arena: string;
+  /** A kabala helye a saját tábláján (x, z). */
+  pos: [number, number];
 };
 export type GameView = {
   stage: number; round: number; kind: RoundKind; phase: 'carousel' | 'planning' | 'combat' | 'result';
@@ -276,6 +279,12 @@ export type GameView = {
   over: boolean;
   /** Gyakorlópálya: az ellenfél táblája (saját nézőpontjából, mint a units), harc nélkül is látszik. */
   sandbox: boolean; enemy: Unit[];
+  /** Kinek a tábláján vagyunk: harcban a gazdáé, különben a nézett játékosé. */
+  board: number;
+  /** Harcban a vendég (aki átjött a gazda táblájára), különben null. */
+  guest: number | null;
+  /** Harcban a másik fél kispadja (szellemnél üres). */
+  otherBench: Unit[];
 };
 export type CarouselView = {
   units: { def: string; item: string; taken: number | null; x: number; z: number }[];

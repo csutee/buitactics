@@ -7,6 +7,11 @@ import type { Player } from '../shared/types.ts';
 import { rng, simulate, type Rng, type Team } from './combat.ts';
 import { UserError } from './lobby.ts';
 
+/** A kabala alaphelye a saját táblán: a bal alsó portál. */
+const HOME: [number, number] = [-8.1, 3.9];
+const LEGEND_IDS = ['roka', 'pingvin', 'sarkany', 'gomba', 'nyuszi'];
+const ARENA_IDS = ['neon', 'jeg', 'lava', 'kert'];
+
 type Seat = {
   idx: number; userId: number | null; name: string; bot: boolean;
   hp: number; gold: number; level: number; xp: number; streak: number; place: number | null;
@@ -16,7 +21,10 @@ type Seat = {
   watching: number; lastOpponent: number;
   battle: Battle | null; side: 0 | 1; opponent: string | null; paid: number;
   outcome: { won: boolean; damage: number } | null;
-  enemy: Unit[]; // csak a gyakorlópályán
+  enemy: Unit[];
+  legend: string; arena: string; pos: [number, number];
+  /** Melyik játékos tábláján zajlik a harca (gazda), és ha ő a gazda, ki jött át hozzá. */
+  host: number; guest: number | null; // csak a gyakorlópályán
 };
 type Walker = { seat: Seat; x: number; z: number; tx: number; tz: number; freeAt: number; aim: number; done: boolean };
 type Offer = { def: string; item: string; taken: number | null; x: number; z: number };
@@ -51,7 +59,7 @@ export class Game {
     this.seats = players.map((p, idx) => ({
       idx, userId: p.id, name: p.name, bot: p.bot, hp: 100, gold: 0, level: 1, xp: 0, streak: 0, place: null,
       units: [], final: [], items: [], shop: [null, null, null, null, null], locked: false, watching: idx, lastOpponent: -1,
-      battle: null, side: 0, opponent: null, paid: 0, outcome: null, enemy: [],
+      battle: null, side: 0, opponent: null, paid: 0, outcome: null, enemy: [], legend: p.legend ?? LEGEND_IDS[idx % LEGEND_IDS.length], arena: p.arena ?? ARENA_IDS[idx % ARENA_IDS.length], pos: [...HOME] as [number, number], host: idx, guest: null,
     }));
     if (!sandbox) {
       this.nextRound(now);
@@ -130,7 +138,7 @@ export class Game {
     for (const s of alive) this.fillBoard(s);
     const fight = (a: Seat, b: Team, name: string) => {
       const battle: Battle = { id: this.nextId++, startAt: now + 1000, ...simulate(a, b, this.int(2 ** 31)) };
-      Object.assign(a, { battle, side: 0, opponent: name, paid: 0 });
+      Object.assign(a, { battle, side: 0, opponent: name, paid: 0, host: a.idx, guest: null });
       return battle;
     };
     if (this.kind === 'pve') {
@@ -150,7 +158,9 @@ export class Game {
         const b = order[k + 1];
         if (b) {
           const battle = fight(a, b, b.name);
-          Object.assign(b, { battle, side: 1, opponent: a.name, paid: 0 });
+          // A vendég átsétál a gazda táblájára, mint a TFT-ben
+          Object.assign(b, { battle, side: 1, opponent: a.name, paid: 0, host: a.idx, guest: null });
+          a.guest = b.idx;
           a.lastOpponent = b.idx;
           b.lastOpponent = a.idx;
         } else {
@@ -501,8 +511,14 @@ export class Game {
     }
     if (s.place !== null || this.over) throw new UserError('Már kiestél, csak nézheted a meccset.');
     if (a.type === 'walk') {
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.z)) return;
       const w = this.walkers.find((x) => x.seat === s);
-      if (!w || !Number.isFinite(a.x) || !Number.isFinite(a.z)) return;
+      if (!w) {
+        // Carouselen kívül: a kabala sétál a saját tábláján, a többiek is látják
+        s.pos = [Math.max(-8.8, Math.min(8.8, a.x)), Math.max(-7, Math.min(7, a.z))];
+        this.version++;
+        return;
+      }
       const k = Math.min(1, 6 / (Math.hypot(a.x, a.z) || 1));
       w.tx = a.x * k;
       w.tz = a.z * k;
@@ -553,13 +569,23 @@ export class Game {
     return {
       stage: this.stage, round: this.round, kind: this.kind, phase: this.phase,
       startedAt: this.startedAt, endsAt: this.endsAt, now, me: s.idx,
-      gold: s.gold, xp: s.xp, shop: s.shop, locked: s.locked, items: s.items,
-      players: this.seats.map(({ idx, name, bot, hp, level, streak, place }) => ({ idx, name, bot, hp, level, streak, place })),
+      // Átnézéskor a másik játékos tárgyai látszanak, mint a TFT-ben
+      gold: s.gold, xp: s.xp, shop: s.shop, locked: s.locked, items: w.items,
+      players: this.seats.map(({ idx, name, bot, hp, level, streak, place, legend, arena, pos }) => ({ idx, name, bot, hp, level, streak, place, legend, arena, pos })),
       watching: s.watching, units: w.units,
       battleId: battle?.id ?? null, battleSide: w.side, opponent: battle ? w.opponent : null,
       outcome: this.phase === 'result' ? w.outcome : null,
       over: this.over,
       sandbox: this.sandbox, enemy: this.sandbox ? s.enemy : [],
+      board: battle ? w.host : w.idx,
+      guest: battle ? (w.host === w.idx ? w.guest : w.idx) : null,
+      otherBench: battle ? this.otherBench(w) : [],
     };
+  }
+
+  /** A harc másik résztvevőjének kispadja (szellem ellen nincs). */
+  private otherBench(w: Seat) {
+    const other = w.host === w.idx ? (w.guest === null ? null : this.seats[w.guest]) : this.seats[w.host];
+    return other ? other.units.filter((u) => u.slot < BENCH) : [];
   }
 }

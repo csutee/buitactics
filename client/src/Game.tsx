@@ -179,6 +179,8 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
   const left = g ? Math.max(0, g.endsAt - Date.now() - feed.skew) : 0;
 
   const dragItem = (i: number) => (e: ReactPointerEvent) => {
+    // Átnézéskor a másik játékos tárgyai látszanak, de nem a mieink
+    if (feed.game && feed.game.watching !== feed.game.me) return;
     e.preventDefault();
     setTip(null);
     setItem({ i, x: e.clientX, y: e.clientY });

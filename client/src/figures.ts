@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LEGEND_BUILDERS, LEGEND_COLORS } from './legends.ts';
 import { aqua, aszabo, ball, borgi, bui, car, csepszi, desh, gmar, hades, kartalib, kevin, key, szoboszlai, thommas } from './heroes.ts';
 import { Sculptor, box, cyl, face, lathe, sphere, torus, tube, type Model, type PartName } from './sculpt.ts';
 
@@ -136,27 +137,6 @@ function golem(): Model {
   return s.finish();
 }
 
-const COLORS = ['#f2ae1c', '#32b4e0', '#e2549c', '#24b47e', '#ff7a45', '#9a7bff', '#d8d3de', '#c83d3d'];
-/** A játékosok kabalafigurája. */
-function runner(color: string): Model {
-  const s = new Sculptor();
-  const pale = `#${new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.6).getHexString()}`;
-  s.part('body', [0, 0.2, 0]);
-  s.add(sphere(0.42, 22), color, [0, 0.46, 0], { scale: [1, 0.95, 0.95] });
-  s.add(sphere(0.3, 16), pale, [0, 0.36, 0.17], { scale: [1, 0.9, 0.85] });
-  face(s, 0.56, 0.365, '#44306e', '#2a1a3a', false);
-  s.add(sphere(0.03, 8), '#2a1a3a', [0, 0.49, 0.42]);
-  s.add(tube([[-0.05, 0.43, 0.425], [0, 0.415, 0.432], [0.05, 0.43, 0.425]], 0.011, 0.011, 6), '#2a1a3a');
-  for (const k of [-1, 1]) {
-    s.add(tube([[k * 0.22, 0.76, 0], [k * 0.31, 0.95, 0], [k * 0.34, 1.12, -0.04]], 0.13, 0.015), color);
-    s.add(sphere(0.035, 8), '#ffb3b8', [k * 0.23, 0.47, 0.36], { scale: [1.2, 0.6, 0.4] });
-  }
-  s.add(tube([[0, 0.35, -0.36], [0, 0.45, -0.65], [0.1, 0.75, -0.68]], 0.08, 0.14), color).add(sphere(0.14, 12), pale, [0.1, 0.78, -0.68]);
-  for (const [name, k] of [['legL', -1], ['legR', 1]] as const)
-    s.part(name, [k * 0.17, 0.16, 0]).add(sphere(0.12, 12), color, [k * 0.17, 0.08, 0.05], { scale: [1, 0.7, 1.3] });
-  return s.finish();
-}
-
 const shades = new THREE.DataTexture(new Uint8Array([105, 165, 220, 255]), 4, 1, THREE.RedFormat);
 shades.needsUpdate = true;
 const skinMaterial = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: shades, side: THREE.DoubleSide });
@@ -171,7 +151,9 @@ const models = new Map<string, Model>();
 function modelOf(kind: string) {
   let m = models.get(kind);
   if (!m) {
-    m = kind.startsWith('runner') ? runner(COLORS[Number(kind.slice(6)) % COLORS.length])
+    // legend:<fajta>:<játékos sorszáma> – a szín a játékosé; a régi runnerN a róka
+    const [, legend, n] = kind.startsWith('legend:') ? kind.split(':') : kind.startsWith('runner') ? ['', 'roka', kind.slice(6)] : [];
+    m = legend ? (LEGEND_BUILDERS[legend] ?? LEGEND_BUILDERS.roka)(LEGEND_COLORS[Number(n) % LEGEND_COLORS.length])
       : kind.startsWith('shot-') ? projectile(kind) : (BUILDERS[kind] ?? creep)();
     models.set(kind, m);
   }

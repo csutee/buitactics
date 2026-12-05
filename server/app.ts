@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, resolve, sep } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { GameAction, GameMessage } from '../shared/game.ts';
+import { isArena, isLegend } from '../shared/cosmetics.ts';
 import { partyAllowed } from '../shared/ranked.ts';
 import type { Mode, State, User } from '../shared/types.ts';
 import { SESSION_DAYS, Store } from './db.ts';
@@ -90,7 +91,9 @@ export function createApp(o: Options) {
       const users = m.players.flatMap((p) => (p.id === null ? [] : [p.id]));
       // A rangsorolt LP a valódi játékosok átlag-MMR-jéhez mér; a botok nem számítanak.
       const mmr = users.reduce((n, u) => n + store.mmr(u), 0) / Math.max(1, users.length);
-      games.set(m.id, { game: new Game(m.players, randomInt(2 ** 31), now), users, sent: -1, seenAt: now, mode: m.mode ?? 'normal', mmr, recorded: new Set() });
+      // A játékosok a saját kabalájukkal és arénájukkal érkeznek
+      const players = m.players.map((p) => (p.id === null ? p : { ...p, ...store.cosmetics(p.id) }));
+      games.set(m.id, { game: new Game(players, randomInt(2 ** 31), now), users, sent: -1, seenAt: now, mode: m.mode ?? 'normal', mmr, recorded: new Set() });
     }
     return made.length > 0;
   }
@@ -178,7 +181,11 @@ export function createApp(o: Options) {
     'sandbox.start': (me) => {
       const m = lobby.sandbox(me);
       const now = Date.now();
-      games.set(m.id, { game: new Game(m.players, randomInt(2 ** 31), now, true), users: [me.id], sent: -1, seenAt: now, mode: null, mmr: 0, recorded: new Set() });
+      games.set(m.id, { game: new Game(m.players.map((p) => ({ ...p, ...store.cosmetics(me.id) })), randomInt(2 ** 31), now, true), users: [me.id], sent: -1, seenAt: now, mode: null, mmr: 0, recorded: new Set() });
+    },
+    'profile.cosmetics': (me, b) => {
+      if (!isLegend(b.legend) || !isArena(b.arena)) throw new UserError('Ismeretlen kabala vagy aréna.');
+      store.setCosmetics(me.id, b.legend, b.arena);
     },
     'profile.avatar': (me, b) => {
       const avatar = String(b.avatar ?? '');

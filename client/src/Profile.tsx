@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { SHOP_UNITS, UNITS } from '../../shared/game.ts';
+import { ARENAS, LEGENDS } from '../../shared/cosmetics.ts';
 import { DIVISIONS, MASTER, PLACEMENT_GAMES, TIERS } from '../../shared/ranked.ts';
 import type { Profile as ProfileData, RankView } from '../../shared/types.ts';
 import type { Act } from './main.tsx';
@@ -100,6 +101,28 @@ export function Profile({ name, act, onClose }: { name: string; act: Act; onClos
           <div className="p-tile"><h4>Meccsek</h4><b className="big">{data.stats.games}</b></div>
           <div className="p-tile"><h4>Top 4</h4><b className="big">{data.stats.games ? Math.round((100 * data.stats.top4) / data.stats.games) : 0}%</b><small>{data.stats.wins} győzelem</small></div>
           <div className="p-tile"><h4>Átlagos helyezés</h4><b className="big">{data.stats.avgPlace || '–'}</b></div>
+        </div>
+
+        <h3>Kabala és aréna</h3>
+        <div className="p-cosmetics">
+          <div className="p-legends" role="group" aria-label="Kabala">
+            {LEGENDS.map((l) => (
+              <button key={l.id} aria-pressed={data.legend === l.id} disabled={!data.self} title={l.name}
+                onClick={async () => { if (await act('profile.cosmetics', { legend: l.id, arena: data.arena })) load(); }}>
+                {faces[`legend:${l.id}:1`] && <img src={faces[`legend:${l.id}:1`]} alt="" />}
+                <small>{l.name}</small>
+              </button>
+            ))}
+          </div>
+          <div className="p-arenas" role="group" aria-label="Aréna">
+            {ARENAS.map((a) => (
+              <button key={a.id} aria-pressed={data.arena === a.id} disabled={!data.self} title={a.text}
+                style={{ background: `linear-gradient(135deg, ${a.colors[0]}, ${a.colors[1]} 60%, ${a.colors[2]})` }}
+                onClick={async () => { if (await act('profile.cosmetics', { legend: data.legend, arena: a.id })) load(); }}>
+                <b>{a.name}</b><small>{a.text}</small>
+              </button>
+            ))}
+          </div>
         </div>
 
         <h3>Meccstörténet</h3>

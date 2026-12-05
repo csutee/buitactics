@@ -239,3 +239,7 @@
 .castbar span { display: block; margin-bottom: 3px; color: #ffe7a8; overflow: hidden; text-overflow: ellipsis; }
 .castbar i { display: block; height: 6px; background: linear-gradient(90deg, #c98a2a, #ffd36a); transform-origin: left; animation: castbar linear forwards; }
 @keyframes castbar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* Átsétálás egy másik táblára: rövid fehér felvillanás */
+.arena.warp::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 55%, #ffffffd0, #b9e8ff60 40%, transparent 75%); animation: warp .55s ease-out forwards; }
+@keyframes warp { from { opacity: 1; } to { opacity: 0; } }

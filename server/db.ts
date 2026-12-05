@@ -40,6 +40,7 @@ export class Store {
       ['tier', `INTEGER NOT NULL DEFAULT ${NEW_RANK.tier}`], ['div', `INTEGER NOT NULL DEFAULT ${NEW_RANK.div}`],
       ['lp', 'INTEGER NOT NULL DEFAULT 0'], ['games', 'INTEGER NOT NULL DEFAULT 0'], ['mmr', `INTEGER NOT NULL DEFAULT ${NEW_RANK.mmr}`],
       ['bank', 'INTEGER NOT NULL DEFAULT 0'], ['last_ranked', 'INTEGER NOT NULL DEFAULT 0'],
+      ['legend', "TEXT NOT NULL DEFAULT 'roka'"], ['arena', "TEXT NOT NULL DEFAULT 'neon'"],
     ];
     for (const [name, type] of columns) if (!have.has(name)) this.db.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
     this.db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
@@ -128,6 +129,14 @@ export class Store {
     return this.db.prepare('SELECT avatar, level FROM users WHERE id = ?').get(id) as Badge;
   }
 
+  cosmetics(id: number) {
+    return this.db.prepare('SELECT legend, arena FROM users WHERE id = ?').get(id) as { legend: string; arena: string };
+  }
+
+  setCosmetics(id: number, legend: string, arena: string) {
+    this.db.prepare('UPDATE users SET legend = ?, arena = ? WHERE id = ?').run(legend, arena, id);
+  }
+
   setAvatar(id: number, avatar: string) {
     this.db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(avatar, id);
   }
@@ -158,8 +167,8 @@ export class Store {
   }
 
   profile(id: number, self: boolean): Profile {
-    const u = this.db.prepare('SELECT id, name, avatar, level, xp FROM users WHERE id = ?').get(id) as
-      { id: number; name: string; avatar: string; level: number; xp: number };
+    const u = this.db.prepare('SELECT id, name, avatar, level, xp, legend, arena FROM users WHERE id = ?').get(id) as
+      { id: number; name: string; avatar: string; level: number; xp: number; legend: string; arena: string };
     const history = (this.db.prepare('SELECT id, mode, place, lp, rank, units, created FROM results WHERE user = ? ORDER BY created DESC LIMIT 20')
       .all(id) as (Omit<HistoryRow, 'units'> & { units: string })[]).map((r) => ({ ...r, units: JSON.parse(r.units) }));
     const s = this.db.prepare('SELECT COUNT(*) AS games, SUM(place <= 4) AS top4, SUM(place = 1) AS wins, AVG(place) AS avg FROM results WHERE user = ?')
