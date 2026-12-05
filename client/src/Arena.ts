@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  BENCH, COLS, ITEMS, UNITS, interest,
+  BENCH, COLS, ITEMS, STAR_HP, UNITS, interest,
   type Battle, type BattleEvent, type CarouselView, type GameView, type PlayerView, type Unit,
 } from '../../shared/game.ts';
 import { animateFigure, dispose, makeFigure } from './figures.ts';
@@ -34,16 +34,17 @@ const cellPos = (cell: number) => {
 const slotPos = (slot: number) =>
   slot < BENCH ? new THREE.Vector3((slot - 4) * 1.25, 0, 6) : cellPos(slot - BENCH + 28);
 /** Az életerőcsík beosztása: ennyi életerőnként egy vonás. */
-const HP_TICK = 250;
-/** A csík előtti csillagjelvény: 1 bronz, 2 ezüst, 3 arany. */
+const HP_TICK = 300;
+/** Tervezéskor a teljes életerő: alapérték csillag szerint, plusz a tárgyakból. A jellegek csak harcban számítanak. */
+function fullHp(u: Unit) {
+  const add = (k: 'hp' | 'hpPct') => u.items.reduce((n, it) => n + (ITEMS[it]?.[k] ?? 0), 0);
+  const hp = Math.round((UNITS[u.def].hp * STAR_HP[u.star] + add('hp')) * (1 + add('hpPct')));
+  return { hp, maxHp: hp };
+}
+/** A csík előtti csillagjel, mint a TFT-ben: 1 csillag bézs nyílhegy, 2 csillag ezüst, 3 csillag arany rombusz. */
 export function starBadge(star: number) {
-  const pts = (cx: number, cy: number, r: number) => Array.from({ length: 10 }, (_, i) => {
-    const a = (i * Math.PI) / 5 - Math.PI / 2;
-    const q = i % 2 ? r * 0.45 : r;
-    return `${(cx + Math.cos(a) * q).toFixed(1)},${(cy + Math.sin(a) * q).toFixed(1)}`;
-  }).join(' ');
-  const spots = [[], [[8, 8.5, 5.5]], [[5, 9, 3.6], [11, 9, 3.6]], [[8, 5.6, 3.3], [4.6, 11, 3.3], [11.4, 11, 3.3]]][star] ?? [];
-  return `<svg class="star s${star}" viewBox="0 0 16 16" aria-label="${star} csillag">${spots.map(([x, y, r]) => `<polygon points="${pts(x, y, r)}"/>`).join('')}</svg>`;
+  if (star <= 1) return '<svg class="rank s1" viewBox="0 0 10 10" aria-label="1 csillag"><polygon points="9.5,1 4.5,1 0.5,5 4.5,9 9.5,9 6.5,5"/></svg>';
+  return `<svg class="rank s${star}" viewBox="0 0 14 14" aria-label="${star} csillag"><polygon points="7,0.6 13.4,7 7,13.4 0.6,7"/><polygon class="hole" points="7,4 10,7 7,10 4,7"/><rect class="nub" x="10.6" y="3.2" width="1.6" height="1.6"/><rect class="nub" x="10.6" y="9.2" width="1.6" height="1.6"/></svg>`;
 }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -144,11 +145,11 @@ export class Arena {
 
     const list: Item[] = view.units
       .filter((u) => u.slot < BENCH || !fight)
-      .map((u) => ({ key: `u${u.uid}`, def: u.def, star: u.star, items: u.items, pos: slotPos(u.slot), unit: u, enemy: false, hp: 1, maxHp: 1, mana: 0, maxMana: 0 }));
+      .map((u) => ({ key: `u${u.uid}`, def: u.def, star: u.star, items: u.items, pos: slotPos(u.slot), unit: u, enemy: false, ...fullHp(u), mana: 0, maxMana: 0 }));
     // Gyakorlópálya: az ellenfél táblája harc nélkül is látszik, tükrözve a túlsó térfélre.
     if (!fight) for (const u of view.enemy) list.push({
       key: `e${u.uid}`, def: u.def, star: u.star, items: u.items, pos: cellPos(55 - (u.slot - BENCH + 28)),
-      unit: u, enemy: true, hp: 1, maxHp: 1, mana: 0, maxMana: 0,
+      unit: u, enemy: true, ...fullHp(u), mana: 0, maxMana: 0,
     });
     if (fight) {
       for (const f of fight.fighters) {
@@ -229,6 +230,8 @@ export class Arena {
         this.entities.set(x.key, e);
       }
       e.unit = x.unit;
+      // Tervezéskor a tárgyak változtathatják a maximumot; harcban az események vezetik.
+      if (x.unit && x.unit.uid !== -1 && !x.key.startsWith('b')) { e.hp = x.hp; e.maxHp = x.maxHp; }
       if (glide || x.unit?.slot !== -1) this.glide(e, x.pos, glide || 1, this.now());
     }
   }
