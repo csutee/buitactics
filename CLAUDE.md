@@ -3,6 +3,7 @@
 3D auto-battler (TFT-szerű) böngészőben. A felület és a kommentek nyelve magyar.
 
 - `npm run dev`: szerver (3001) + Vite (5173). `npm test`, `npm run build` (típusellenőrzéssel).
+- `npm run debug -- rank <név> <rang> [divízió] <LP>` / `reset <név>`: rang beállítása teszteléshez (közvetlenül a DB-t írja, a játékból nem érhető el).
 - `npm start`: a lefordított klienst is a játékszerver adja ki. Env: `SERVER_PORT`, `HOST`, `MATCH_SIZE`,
   `BOTS_AFTER_SECONDS`, `COOKIE_SECURE=1` (HTTPS mögött kötelező).
 

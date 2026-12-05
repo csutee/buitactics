@@ -18,6 +18,7 @@ Utána: http://localhost:5173. Ha 20 másodpercig nincs elég játékos, a meccs
 - `npm run dev`: játékszerver (3001) és Vite fejlesztői szerver (5173)
 - `npm test`: szerver- és harctesztek
 - `npm run build`: típusellenőrzés és a kliens lefordítása
+- `npm run debug -- rank <név> <rang> [divízió] <LP>`: rang beállítása teszteléshez, pl. `npm run debug -- rank Csutee Arany II 55` (`reset <név>` visszaállítja)
 - `npm start`: a lefordított klienst is a játékszerver adja ki
 
 ## Felépítés
