@@ -17,7 +17,7 @@ type Handlers = {
 type Entity = {
   key: string; look: string; group: THREE.Group; tag: HTMLDivElement; unit: Unit | null;
   from: THREE.Vector3; to: THREE.Vector3; moveAt: number; moveMs: number;
-  hitAt: number; castAt: number; status: string; statusUntil: number; ability: string; abilityUntil: number; lunge: THREE.Vector3 | null; stunUntil: number;
+  hitAt: number; castAt: number; status: string; statusUntil: number; ability: string; abilityUntil: number; lunge: THREE.Vector3 | null; stunUntil: number; dyingAt: number; lag: number; dropAt: number;
   hp: number; maxHp: number; mana: number; maxMana: number; enemy: boolean;
 };
 type Item = {
@@ -35,6 +35,12 @@ const slotPos = (slot: number) =>
   slot < BENCH ? new THREE.Vector3((slot - 4) * 1.25, 0, 6) : cellPos(slot - BENCH + 28);
 /** Az életerőcsík beosztása: ennyi életerőnként egy vonás. */
 const HP_TICK = 300;
+// Tempó, a TFT-hez igazítva: lassabb, súlyosabb ütések, látható repülés, és csak becsapódáskor fogy az életerő.
+const SWING_MS = 560;
+const IMPACT = 0.45; // az ütés hányadánál csapódik be
+const SHOT_MS = 380;
+const DEATH_DELAY = 250;
+const FALL_MS = 700;
 /** Tervezéskor a teljes életerő: alapérték csillag szerint, plusz a tárgyakból. A jellegek csak harcban számítanak. */
 function fullHp(u: Unit) {
   const add = (k: 'hp' | 'hpPct') => u.items.reduce((n, it) => n + (ITEMS[it]?.[k] ?? 0), 0);
@@ -225,7 +231,7 @@ export class Arena {
         this.host.append(tag);
         e = {
           key: x.key, look, group, tag, unit: x.unit, from: x.pos.clone(), to: x.pos.clone(), moveAt: 0, moveMs: 1,
-          hitAt: 0, castAt: 0, status: '', statusUntil: 0, ability: '', abilityUntil: 0, lunge: null, stunUntil: 0, hp: x.hp, maxHp: x.maxHp, mana: x.mana, maxMana: x.maxMana, enemy: x.enemy,
+          hitAt: 0, castAt: 0, status: '', statusUntil: 0, ability: '', abilityUntil: 0, lunge: null, stunUntil: 0, dyingAt: 0, lag: 1, dropAt: 0, hp: x.hp, maxHp: x.maxHp, mana: x.mana, maxMana: x.maxMana, enemy: x.enemy,
         };
         this.entities.set(x.key, e);
       }
@@ -268,8 +274,9 @@ export class Arena {
     if (ev.k === 'move') {
       this.glide(u, cellPos(this.view!.battleSide ? 55 - ev.cell : ev.cell), fresh ? ev.d : 1, at);
     } else if (ev.k === 'die') {
-      u.hp = 0;
-      this.show(u, false);
+      u.dyingAt = at + DEATH_DELAY;
+      this.later(at + DEATH_DELAY, () => this.setHp(u, 0));
+      this.later(at + DEATH_DELAY + FALL_MS, () => { if (u.dyingAt) this.show(u, false); });
     } else if (ev.k === 'stun') {
       u.stunUntil = Math.max(u.stunUntil, at + ev.d);
     } else if (ev.k === 'cast') {
@@ -298,12 +305,12 @@ export class Arena {
     } else if (ev.k === 'shield') {
       if (fresh) this.float(u, `🛡 ${ev.n}`, 'shield');
     } else if (ev.k === 'heal') {
-      u.hp = ev.hp;
+      this.setHp(u, ev.hp);
       if (fresh) this.float(u, `+${ev.n}`, 'heal');
     } else if (ev.k === 'hit') {
       const v = get(ev.v);
       if (!v) return;
-      v.hp = ev.hp;
+      this.setHp(v, ev.hp);
       if (fresh) this.float(v, String(ev.dmg), 'magic');
     } else if (ev.k === 'gold') {
       if (fresh) { this.float(u, `🪙 +${ev.n}`, 'coin'); this.coin(u, at); }
@@ -319,24 +326,32 @@ export class Arena {
         else this.toss(u, v, at, ev.d, `shot-${ev.look}`);
         return;
       }
-      v.hp = ev.hp;
       u.mana = ev.mana;
+      const { def } = this.battle!.fighters[ev.u];
+      const ranged = UNITS[def].range > 1;
+      const impact = at + (ranged ? SWING_MS * 0.3 + SHOT_MS : SWING_MS * IMPACT);
+      const hp = ev.hp;
+      this.later(impact, () => {
+        this.setHp(v, Math.min(v.hp, hp));
+        if (fresh && ev.crit) this.float(v, String(ev.dmg), 'crit');
+      });
       if (!fresh) return;
       u.hitAt = at;
-      u.lunge = aim.normalize();
-      const { def } = this.battle!.fighters[ev.u];
-      if (def === 'soki') this.shoot(u, v, at, 160, '#ffc2e2', 0.12);
-      if (def === 'aszabo') this.shoot(u, v, at, 160, '#c79bff', 0.14);
-      if (def === 'kartalib') this.toss(u, v, at, 200, 'shot-cap');
-      if (def === 'szoboszlai') this.toss(u, v, at, 220, 'shot-ball');
-      if (def === 'kevin') this.toss(u, v, at, 180, 'shot-cash');
-      if (def === 'bui') this.shoot(u, v, at, 170, '#ffffff', 0.07); // kréta
-      if (ev.crit) this.float(v, String(ev.dmg), 'crit');
+      u.lunge = ranged ? null : aim.normalize();
+      // A lövedék a lendítés után indul
+      const fire = at + SWING_MS * 0.3;
+      if (def === 'soki') this.shoot(u, v, fire, SHOT_MS, '#ffc2e2', 0.12);
+      if (def === 'aszabo') this.shoot(u, v, fire, SHOT_MS, '#c79bff', 0.14);
+      if (def === 'kartalib') this.toss(u, v, fire, SHOT_MS, 'shot-cap');
+      if (def === 'szoboszlai') this.toss(u, v, fire, SHOT_MS, 'shot-ball');
+      if (def === 'kevin') this.toss(u, v, fire, SHOT_MS, 'shot-cash');
+      if (def === 'bui') this.shoot(u, v, fire, SHOT_MS, '#ffffff', 0.07); // kréta
     }
   }
 
   private show(e: Entity | undefined, visible: boolean) {
     if (!e) return;
+    if (visible) { e.dyingAt = 0; e.group.rotation.x = 0; e.tag.style.opacity = ''; }
     e.group.visible = visible;
     e.tag.style.display = visible ? '' : 'none';
   }
@@ -377,8 +392,25 @@ export class Arena {
     e.tag.append(s);
   }
 
+  private lastFrame = 0;
+  private delayed: { at: number; run: () => void }[] = [];
+  private later(at: number, run: () => void) { this.delayed.push({ at, run }); }
+
+  /** Életerő-változás: a régi érték fehéren, késleltetve fogy utána, mint a TFT-ben. */
+  private setHp(e: Entity, hp: number) {
+    if (hp < e.hp) e.dropAt = this.now();
+    e.hp = hp;
+  }
+
   private frame() {
     const now = this.now();
+    const dt = Math.min(0.1, (now - (this.lastFrame || now)) / 1000);
+    this.lastFrame = now;
+    if (this.delayed.length) {
+      const due = this.delayed.filter((d) => d.at <= now);
+      this.delayed = this.delayed.filter((d) => d.at > now);
+      for (const d of due) d.run();
+    }
     this.map.animate(performance.now());
     const b = this.battle;
     if (b) {
@@ -392,8 +424,18 @@ export class Arena {
     for (const e of this.entities.values()) {
       if (this.drag?.entity !== e) {
         e.group.position.lerpVectors(e.from, e.to, Math.min(1, Math.max(0, (now - e.moveAt) / e.moveMs)));
-        const hit = (now - e.hitAt) / 220;
-        if (e.lunge && hit < 1) e.group.position.addScaledVector(e.lunge, Math.sin(hit * Math.PI) * 0.35);
+        const p = (now - e.hitAt) / SWING_MS;
+        if (e.lunge && p >= 0 && p < 1) {
+          const push = p < IMPACT ? -0.1 * Math.sin((p / IMPACT) * Math.PI / 2) : -0.1 + 0.42 * Math.sin(((p - IMPACT) / (1 - IMPACT)) * Math.PI) + 0.1 * ((p - IMPACT) / (1 - IMPACT));
+          e.group.position.addScaledVector(e.lunge, push);
+        }
+        // Halál: eldől és lesüllyed
+        if (e.dyingAt && now >= e.dyingAt) {
+          const f = Math.min(1, (now - e.dyingAt) / FALL_MS);
+          e.group.rotation.x = -f * f * 1.45;
+          e.group.position.y -= f * 0.25;
+          e.tag.style.opacity = String(1 - f);
+        }
         if (e.ability === 'key' && now < e.abilityUntil) e.group.rotation.y = -(now - e.castAt) / 160 * 1 + Math.PI / 2;
         if (now < e.stunUntil) e.group.rotation.z = Math.sin(now / 60) * 0.1;
         else e.group.rotation.z = 0;
@@ -405,7 +447,7 @@ export class Arena {
       }
       animateFigure(e.group, now % 1e7, {
         moving: e.moveMs > 1 && now - e.moveAt < e.moveMs + 60,
-        attack: (now - e.hitAt) / 380, cast: (now - e.castAt) / 700, stunned: now < e.stunUntil,
+        attack: (now - e.hitAt) / SWING_MS, cast: (now - e.castAt) / 700, stunned: now < e.stunUntil,
         dancing: e.ability === 'dance' && now < e.abilityUntil, spinning: e.ability === 'key' && now < e.abilityUntil, resting: e.ability === 'heal' && now < e.abilityUntil,
       });
       v.copy(e.group.position).setY(e.group.position.y + 2.6 * e.group.scale.y * (e.key.startsWith('p') ? 0.55 : 1)).project(this.camera);
@@ -413,7 +455,11 @@ export class Arena {
       const status = now < e.stunUntil ? '💫 Elkábult' : now < e.statusUntil ? e.status : '';
       if (e.tag.dataset.status !== status) e.tag.dataset.status = status;
       if (e.maxHp) {
-        e.tag.style.setProperty('--hp', String(e.hp / e.maxHp));
+        const life = e.hp / e.maxHp;
+        if (life >= e.lag) e.lag = life;
+        else if (now - e.dropAt > 350) e.lag = Math.max(life, e.lag - dt * 0.8);
+        e.tag.style.setProperty('--hp', String(life));
+        e.tag.style.setProperty('--lag', String(e.lag));
         e.tag.style.setProperty('--tick', `${(100 * HP_TICK) / e.maxHp}%`);
       }
       if (e.maxMana) e.tag.style.setProperty('--mana', String(e.mana / e.maxMana));

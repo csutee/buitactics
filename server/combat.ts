@@ -278,7 +278,7 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
     for (const e of enemies(u)) if (e.fx.has('ionic') && distance(e.cell, u.cell) <= 2) hit(e, u, u.maxMana * 1.6);
     if (u.hp <= 0) return;
     const throwAt = (v: Live, look: 'charm' | 'cap' | 'bigball' | 'bolt' | 'paper', land: () => void) => {
-      const fly = 150 + distance(u.cell, v.cell) * 90;
+      const fly = 250 + distance(u.cell, v.cell) * 130;
       events.push({ t, k: 'throw', u: u.id, v: v.id, d: fly, look });
       later(fly, land);
     };
