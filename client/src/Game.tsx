@@ -243,7 +243,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                 aria-label={`${ITEMS[g.items[i]].name}: ${ITEMS[g.items[i]].text}`} onPointerDown={dragItem(i)}>{ITEMS[g.items[i]].icon}</button>
             ) : <i key={i} />)}
           </div>
-          {damage.length > 0 && (
+          {damage.length > 0 && !selected && (
             <div className="damage">
               <h3>{g.players[g.watching].name}<small>Okozott sebzés</small></h3>
               {damage.map((d) => (
@@ -264,20 +264,50 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
             <div className={`ghost tile t-${g.items[item.i]}`} style={{ left: item.x, top: item.y }}>{ITEMS[g.items[item.i]].icon}</div>
           )}
 
-          {selected && info && (
-            <div className="info">
-              <h3 className={`k${info.cost}`}>{info.name} {'★'.repeat(selected.star)}</h3>
-              <p>{Math.round(info.hp * STAR_HP[selected.star])} életerő, {Math.round(info.ad * STAR_AD[selected.star])} sebzés, {info.armor} páncél</p>
-              <p>{info.roams ? 'Nem támad' : `${info.speed} támadás/mp, ${info.range} hexa hatótáv`}{info.mana > 0 && `, ${info.mana} mana`}</p>
-              {info.traits && <p className="unit-traits">{info.traits.map((t) => <span key={t} title={TRAITS[t].text}>{TRAITS[t].icon} {TRAITS[t].name}</span>)}</p>}
-              {info.text && <p><b>{info.skill}:</b> {info.text}</p>}
-              {selected.items.map((it, i) => <p key={i}><span className={`tile t-${it}`}>{ITEMS[it].icon}</span> {ITEMS[it].name}: {ITEMS[it].text}</p>)}
-              {!sandbox && selected.uid > 0 && g.watching === g.me && <small>Eladás: {sellValue(selected.def, selected.star)} arany (E)</small>}
-              {sandbox && planning && (selected.uid > 0 || g.enemy.some((u) => u.uid === selected.uid)) && (
-                <button onClick={() => { act({ type: 'remove', uid: selected.uid }); setSelected(null); }}>Eltávolítás</button>
-              )}
-            </div>
-          )}
+          {selected && info && (() => {
+            const live = arena.current?.inspectedStats();
+            const maxHp = live?.maxHp ?? Math.round(info.hp * STAR_HP[selected.star]);
+            const hp = live?.hp ?? maxHp;
+            const mana = live?.mana ?? 0;
+            return (
+              <aside className={`unit-panel c${info.cost || 1}`} aria-label={`${info.name} adatai`}>
+                <button className="close" aria-label="Bezárás" onClick={() => setSelected(null)}>×</button>
+                <div className="banner">
+                  {faces[selected.def] && <img src={faces[selected.def]} alt="" />}
+                  <ul>{(info.traits ?? []).map((t) => <li key={t} title={TRAITS[t].text}><span>{TRAITS[t].icon}</span>{TRAITS[t].name}</li>)}</ul>
+                </div>
+                <div className="title">
+                  <b>{info.name}</b>
+                  <span className="stars">{'★'.repeat(selected.star)}</span>
+                  {info.cost > 0 && <span className="cost">🪙 {info.cost}</span>}
+                </div>
+                <div className="bar hp"><i style={{ width: `${(100 * hp) / maxHp}%` }} /><span>{hp} / {maxHp}</span></div>
+                <div className="bar mana"><i style={{ width: `${info.mana ? (100 * mana) / info.mana : 0}%` }} /><span>{info.mana ? `${mana} / ${info.mana}` : 'Nincs mana'}</span></div>
+                <div className="row">
+                  <div className="skill" title={info.text}><span>✦</span><small>{info.skill ?? 'Alaptámadás'}</small></div>
+                  <div className="fact"><b>{info.range > 1 ? '◎' : '⬢'}</b><small>{info.range > 1 ? 'Hátsó sor' : 'Első sor'}</small></div>
+                  <div className="fact"><b>➶</b><small>{info.range} hexa</small></div>
+                </div>
+                <div className="slots">
+                  {[0, 1, 2].map((i) => {
+                    const it = selected.items[i];
+                    return it ? <span key={i} className={`tile t-${it}`} title={`${ITEMS[it].name}: ${ITEMS[it].text}`}>{ITEMS[it].icon}</span> : <span key={i} />;
+                  })}
+                </div>
+                {info.text && <p className="desc"><b>{info.skill}:</b> {info.text}</p>}
+                <div className="stats">
+                  <span title="Sebzés">🗡️<b>{Math.round(info.ad * STAR_AD[selected.star])}</b></span>
+                  <span title="Támadási sebesség">🏹<b>{info.roams ? '–' : info.speed}</b></span>
+                  <span title="Páncél">🛡️<b>{info.armor}</b></span>
+                  <span title="Kritikus esély">🎯<b>25%</b></span>
+                </div>
+                {!sandbox && selected.uid > 0 && g.watching === g.me && <small className="sell-hint">Eladás: {sellValue(selected.def, selected.star)} arany (E)</small>}
+                {sandbox && planning && (selected.uid > 0 || g.enemy.some((u) => u.uid === selected.uid)) && (
+                  <button className="remove" onClick={() => { act({ type: 'remove', uid: selected.uid }); setSelected(null); }}>Eltávolítás</button>
+                )}
+              </aside>
+            );
+          })()}
 
           {sandbox && me.place === null && (
             <div className="hud">

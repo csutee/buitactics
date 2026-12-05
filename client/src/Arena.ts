@@ -52,6 +52,15 @@ export class Arena {
   private skew = 0;
   private drag: { entity: Entity; x: number; y: number; moved: boolean } | null = null;
   private ray = new THREE.Raycaster();
+  private inspected: Entity | null = null;
+
+  /** A kijelölt egység pillanatnyi életereje és manája harc közben; tervezéskor null. */
+  inspectedStats() {
+    const e = this.inspected;
+    if (!e || !this.entities.has(e.key) || !e.key.startsWith('b')) return null;
+    return { hp: Math.round(e.hp), maxHp: Math.round(e.maxHp), mana: Math.round(e.mana) };
+  }
+
   private host: HTMLElement;
   private on: Handlers;
 
@@ -469,6 +478,7 @@ export class Arena {
       return;
     }
     const entity = this.entityAt(ev.clientX, ev.clientY);
+    this.inspected = entity?.unit ? entity : null;
     this.on.inspect(entity?.unit ?? null);
     const locked = this.view.phase !== 'planning' && (entity?.unit?.slot ?? 0) >= BENCH;
     if (!entity?.unit || entity.unit.uid < 0 || ev.button !== 0 || locked || this.view.watching !== this.view.me) return;
