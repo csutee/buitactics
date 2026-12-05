@@ -1,6 +1,6 @@
 import {
   BENCH, COLS, ITEMS, MAX_LEVEL, ODDS, PLANNING_MS, POOL, ROWS, SHOP_UNITS, STAGE_DAMAGE, UNITS, XP_NEED,
-  MOBS, activeTraits, interest, roundKind, roundsIn, sellValue, streakGold,
+  MOBS, activeTraits, COMPONENT_IDS, addItem, interest, roundKind, roundsIn, sellValue, streakGold,
   type Battle, type CarouselView, type GameAction, type GameView, type Unit,
 } from '../shared/game.ts';
 import type { Player } from '../shared/types.ts';
@@ -20,7 +20,8 @@ type Walker = { seat: Seat; x: number; z: number; tx: number; tz: number; freeAt
 type Offer = { def: string; item: string; taken: number | null; x: number; z: number };
 
 const RING = 2.8;
-const ITEM_IDS = Object.keys(ITEMS);
+/** Ami a carouselen és a szörnyekből jár: csak alapanyag. */
+const ITEM_IDS = COMPONENT_IDS;
 
 /** Egy teljes meccs. Az időt mindig kívülről kapja, így tesztben felgyorsítható. */
 export class Game {
@@ -55,7 +56,7 @@ export class Game {
       return;
     }
     const s = this.seats[0];
-    Object.assign(s, { level: MAX_LEVEL, items: [...ITEM_IDS] });
+    Object.assign(s, { level: MAX_LEVEL, items: Object.keys(ITEMS) });
     this.round = 1;
     this.setPhase('planning', now, 0);
   }
@@ -389,10 +390,11 @@ export class Game {
       const first = usable.find((u) => usable.filter((x) => x.def === u.def && x.star === u.star).length >= 3);
       if (!first) return;
       const three = usable.filter((x) => x.def === first.def && x.star === first.star).sort((a, b) => b.slot - a.slot).slice(0, 3);
-      const items = three.flatMap((u) => u.items);
+      // A tárgyak ugyanúgy kerülnek fel, mint kézzel: az alapanyagok összeolvadnak, a fölösleg a tárgyak közé megy.
+      const items: string[] = [];
+      for (const it of three.flatMap((u) => u.items)) if (!addItem(items, it)) s.items.push(it);
       s.units = s.units.filter((u) => !three.includes(u));
-      s.units.push({ uid: three[0].uid, def: first.def, star: first.star + 1, items: items.slice(0, 3), slot: three[0].slot });
-      s.items.push(...items.slice(3));
+      s.units.push({ uid: three[0].uid, def: first.def, star: first.star + 1, items, slot: three[0].slot });
     }
   }
 
@@ -431,10 +433,10 @@ export class Game {
 
   private equip(s: Seat, i: number, u: Unit) {
     if (!s.items[i]) return;
-    if (this.fighting() && u.slot >= BENCH) throw new UserError('Harc közben csak a kispadra adhatsz tárgyat.');
-    if (u.items.length >= 3) throw new UserError('Egy egységnél legfeljebb 3 tárgy lehet.');
+    // Harc közben is felrakható, de csak a következő harcban hat, mert a mostani már le van játszva.
+    if (!addItem(u.items, s.items[i])) throw new UserError('Egy egységnél legfeljebb 3 tárgy lehet.');
     // A gyakorlópályán a tárgyak nem fogynak el.
-    u.items.push(...(this.sandbox ? [s.items[i]] : s.items.splice(i, 1)));
+    if (!this.sandbox) s.items.splice(i, 1);
   }
 
   /** Ahogy a TFT-ben: az üres helyekre a kör végén beugranak a kispadosok. */
@@ -473,7 +475,7 @@ export class Game {
     for (const u of strong.slice(s.level + BENCH - 2)) { s.gold += sellValue(u.def, u.star); s.items.push(...u.items); this.giveBack(u); }
     s.units.forEach((u) => { u.slot = -1; });
     s.units.forEach((u, i) => { u.slot = i < s.level ? this.goodSlot(s.units, u) : i - s.level; });
-    for (const u of s.units) while (s.items.length && u.items.length < 3) u.items.push(s.items.pop()!);
+    for (const u of s.units) while (s.items.length && addItem(u.items, s.items.at(-1)!)) s.items.pop();
   }
 
   act(userId: number, a: GameAction) {

@@ -151,18 +151,7 @@ export const SHOP_UNITS = Object.keys(UNITS).filter((k) => UNITS[k].cost > 0);
 /** A gyakorlópályán az ellenfél oldalára lerakható szörnyek (a hősök mellett). */
 export const MOBS = ['creep', 'golem', 'hades'];
 
-export type ItemDef = {
-  name: string; icon: string; text: string;
-  hp?: number; ad?: number; speed?: number; armor?: number; mana?: number; crit?: number;
-};
-export const ITEMS: Record<string, ItemDef> = {
-  blade: { name: 'Bicska', icon: '🗡️', text: '+15% sebzés', ad: 0.15 },
-  bow: { name: 'Csúzli', icon: '🏹', text: '+15% támadási sebesség', speed: 0.15 },
-  tear: { name: 'Szódavíz', icon: '💧', text: '+15 kezdő mana', mana: 15 },
-  vest: { name: 'Bőrkabát', icon: '🧥', text: '+20 páncél', armor: 20 },
-  belt: { name: 'Derékszíj', icon: '🥋', text: '+150 életerő', hp: 150 },
-  glove: { name: 'Bokszkesztyű', icon: '🥊', text: '+20% kritikus esély', crit: 0.2 },
-};
+export { ITEMS, COMPONENTS, COMPLETED, COMPONENT_IDS, COMPLETED_IDS, addItem, combine, type ItemDef } from './items.ts';
 
 export const MANA_PER_ATTACK = 10;
 /** Képességek számai; a tömbök indexe a csillagszám. */
@@ -228,6 +217,7 @@ export type BattleEvent =
   | { t: number; k: 'spin'; u: number; cell: number; d: number }
   | { t: number; k: 'hit'; u: number; v: number; hp: number; dmg: number }
   | { t: number; k: 'heal'; u: number; hp: number; n: number }
+  | { t: number; k: 'shield'; u: number; n: number }
   | { t: number; k: 'dot'; u: number; d: number }
   | { t: number; k: 'spawn'; u: number }
   | { t: number; k: 'buff'; u: number; hp: number; maxHp: number }

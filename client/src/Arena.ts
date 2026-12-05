@@ -280,6 +280,8 @@ export class Arena {
       this.say(u, '🗝️ Pörget', at + ev.d);
     } else if (ev.k === 'dot') {
       this.say(u, '🧢 Sapkás', at + ev.d);
+    } else if (ev.k === 'shield') {
+      if (fresh) this.float(u, `🛡 ${ev.n}`, 'shield');
     } else if (ev.k === 'heal') {
       u.hp = ev.hp;
       if (fresh) this.float(u, `+${ev.n}`, 'heal');

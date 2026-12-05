@@ -15,6 +15,7 @@
 .unit-tag:not([data-status=''])[data-status]::before { content: attr(data-status); background: #d4388c; font-weight: 600; font-size: 12px; padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
 .unit-tag em { position: absolute; top: -18px; background: none; margin: 0; padding: 0; white-space: nowrap; text-shadow: 0 1px 3px #000; animation: rise 1.1s ease-out forwards; }
 .unit-tag em.coin { font-size: 20px; color: #ffd24a; }
+.unit-tag em.shield { font-size: 14px; color: #e8edf5; }
 .unit-tag em.heal { font-size: 15px; color: #5ff08e; }
 .unit-tag em.magic { font-size: 14px; color: #8fd0ff; }
 .unit-tag em.crit { font-size: 15px; color: #ff9a5a; }
@@ -38,7 +39,7 @@
 .t-vest { --t1: #a98056; --t2: #35200f; }
 .t-belt { --t1: #54b06a; --t2: #0e3820; }
 .t-glove { --t1: #c654a0; --t2: #43103c; }
-.items { position: absolute; left: 0; top: 130px; display: grid; gap: 4px; padding: 8px 8px 8px 6px; background: var(--teal); border: 2px solid var(--edge); border-left: 0; border-radius: 0 12px 12px 0; }
+.items { max-height: calc(100vh - 290px); overflow-y: auto; grid-auto-flow: row; position: absolute; left: 0; top: 130px; display: grid; gap: 4px; padding: 8px 8px 8px 6px; background: var(--teal); border: 2px solid var(--edge); border-left: 0; border-radius: 0 12px 12px 0; }
 .items > i { width: 36px; height: 36px; background: #050c0f; border: 1px solid #2b444c; }
 .items .tile { width: 36px; height: 36px; font-size: 22px; border-width: 2px; touch-action: none; cursor: grab; }
 .ghost { position: fixed; z-index: 5; width: 44px; height: 44px; font-size: 28px; transform: translate(-50%, -50%); pointer-events: none; }

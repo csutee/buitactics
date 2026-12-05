@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SKILL, TRAIT_FX, UNITS, activeTraits, interest, roundKind, streakGold, type Unit } from '../shared/game.ts';
+import { ITEMS, SKILL, addItem, combine, TRAIT_FX, UNITS, activeTraits, interest, roundKind, streakGold, type Unit } from '../shared/game.ts';
 import { simulate } from './combat.ts';
 import { Game } from './game.ts';
 
@@ -179,11 +179,11 @@ test('gyakorlópálya: szabad lerakás, harc indítása, a táblák megmaradnak'
   assert.equal(v.units[0].star, 3);
   assert.ok(v.units[0].slot >= 9, 'egyből a táblára kerül');
   assert.equal(v.enemy.length, 2);
-  // A tárgyak nem fogynak el
+  // A tárgyak nem fogynak el; két Bicska Halálpengévé olvad
   g.act(1, { type: 'item', i: 0, uid: v.units[0].uid });
   g.act(1, { type: 'item', i: 0, uid: v.units[0].uid });
-  assert.equal(g.view(1, 60_000).units[0].items.length, 2);
-  assert.equal(g.view(1, 60_000).items.length, 6);
+  assert.deepEqual(g.view(1, 60_000).units[0].items, ['deathblade']);
+  assert.equal(g.view(1, 60_000).items.length, Object.keys(ITEMS).length);
 
   g.act(1, { type: 'fight' });
   assert.equal(g.phase, 'combat');
@@ -242,7 +242,7 @@ test('Paksi pacek: Csepszi másodpercenként sugároz a 2 hexán belüli ellenfe
   const r = simulate({ units: [u('csepszi', 1, 12)] }, { units: [u('golem', 1, 12), u('golem', 1, 24)] }, 5);
   const rad = r.events.filter((e) => e.k === 'hit' && e.u === 0 && e.t % TRAIT_FX.radTickMs === 0);
   assert.ok(rad.length >= 3);
-  assert.ok(rad.every((e) => e.k === 'hit' && e.dmg === TRAIT_FX.radDamage || e.k === 'hit' && e.hp === 0));
+  assert.ok(rad.every((e) => e.k === 'hit' && e.dmg === Math.round((TRAIT_FX.radDamage * 100) / 120) || e.k === 'hit' && e.hp === 0));
 });
 
 test('SeeMTA: a túlélők a harc végén kocsit adnak el', () => {
@@ -307,4 +307,63 @@ test('Bui bekapcsolja a Debrecen és az A4-es lap követő jellegét', () => {
   const t = Object.fromEntries(activeTraits([u('bui', 1, 9), u('soki', 1, 10), u('csepszi', 1, 11)]).map((x) => [x.id, x.tier]));
   assert.equal(t.debrecen, 1);
   assert.equal(t.a4, 1);
+});
+
+test('tárgyak: 8 alapanyag, minden pár egy kész tárgy, összeolvadás felrakáskor', () => {
+  const parts = ['blade', 'bow', 'rod', 'tear', 'vest', 'cloak', 'belt', 'glove'];
+  const made = new Set(parts.flatMap((a) => parts.map((b) => combine(a, b))));
+  assert.equal(made.size, 36);
+  assert.ok(!made.has(null));
+  const items: string[] = [];
+  addItem(items, 'blade');
+  addItem(items, 'vest');
+  assert.deepEqual(items, ['edgeofnight']);
+  addItem(items, 'warmog');
+  addItem(items, 'rabadon');
+  assert.equal(addItem(items, 'bow'), false, 'tele van, és nincs magányos alapanyag');
+});
+
+test('harc közben is felrakható tárgy, de csak a következő harcban hat', () => {
+  let now = 0;
+  const g = new Game(players(1), 5, now);
+  while (g.phase === 'carousel') g.tick((now += 100));
+  const s = g.seats[0];
+  s.units = [{ uid: 99, def: 'thommas', star: 1, items: [], slot: 12 }];
+  while (g.phase === 'planning') g.tick((now += 100));
+  s.items = ['blade', 'blade'];
+  g.act(1, { type: 'item', i: 0, uid: 99 });
+  g.act(1, { type: 'item', i: 0, uid: 99 });
+  assert.deepEqual(s.units[0].items, ['deathblade']);
+  assert.deepEqual(s.battle!.fighters[0].items, [], 'a futó harc nem változik');
+});
+
+const fx = (items: string[], foes: Unit[], seed = 3, power = 1) => simulate({ units: [u('thommas', 2, 12, items)] }, { units: foes, power }, seed);
+
+test('tárgyhatások: pajzs, égetés, varázsellenállás', () => {
+  const crown = fx(['crownguard'], [u('creep', 1, 12)]);
+  assert.ok(crown.events.some((e) => e.k === 'shield' && e.u === 0 && e.t === 0));
+  const red = fx(['redbuff'], [u('golem', 1, 12)]);
+  assert.ok(red.events.some((e) => e.k === 'hit' && e.u === 0 && e.t % 1000 === 0), 'égetés');
+  const quiet = simulate({ units: [u('kartalib', 1, 33)] }, { units: [u('golem', 1, 12)] }, 3);
+  const caped = simulate({ units: [u('kartalib', 1, 33)] }, { units: [u('golem', 1, 12, ['dragonclaw'])] }, 3);
+  const cap = (r: typeof quiet) => r.events.find((e) => e.k === 'hit' && e.u === 0);
+  assert.ok(cap(caped)!.k === 'hit' && cap(quiet)!.k === 'hit' && (cap(caped) as { dmg: number }).dmg < (cap(quiet) as { dmg: number }).dmg);
+});
+
+test('Tolvajkesztyű determinisztikusan sorsol', () => {
+  const a = fx(['thief'], [u('golem', 1, 12)], 9);
+  assert.deepEqual(a, fx(['thief'], [u('golem', 1, 12)], 9));
+});
+
+test('összevonáskor az alapanyagok is összeolvadnak', () => {
+  let now = 0;
+  const g = new Game(players(1), 5, now);
+  while (g.phase === 'carousel') g.tick((now += 100));
+  const s = g.seats[0];
+  s.gold = 10;
+  s.items = [];
+  s.units = [{ uid: 1, def: 'soki', star: 1, items: ['glove'], slot: 0 }, { uid: 2, def: 'soki', star: 1, items: ['glove'], slot: 1 }];
+  s.shop = ['soki', null, null, null, null];
+  g.act(1, { type: 'buy', i: 0 });
+  assert.deepEqual(s.units.map((x) => [x.star, x.items]), [[2, ['thief']]]);
 });

@@ -1,5 +1,5 @@
 import {
-  COLS, ITEMS, MANA_PER_ATTACK, SKILL, STAR_AD, STAR_HP, STUN_MS, TRAITS, TRAIT_FX, UNITS, activeTraits,
+  COLS, COMPLETED_IDS, ITEMS, MANA_PER_ATTACK, SKILL, STAR_AD, STAR_HP, STUN_MS, TRAITS, TRAIT_FX, UNITS, activeTraits,
   type Battle, type BattleEvent, type Fighter, type TraitBonus, type Unit,
 } from '../shared/game.ts';
 
@@ -20,6 +20,9 @@ const STEP = 50;
 const MOVE_MS = 350;
 const OVERTIME = 30_000;
 const LIMIT = 45_000;
+const BASE_MR = 20;
+const CRIT = 1.4;
+const TANK_HP = 1600;
 
 export function distance(a: number, b: number) {
   const cube = (c: number) => {
@@ -34,25 +37,37 @@ const NEIGHBORS = Array.from({ length: CELLS }, (_, a) =>
   Array.from({ length: CELLS }, (_, b) => b).filter((b) => distance(a, b) === 1));
 
 type Live = Fighter & {
-  ad: number; ap: number; speed: number; range: number; armor: number; crit: number;
+  ad: number; baseAd: number; ap: number; speed: number; range: number; armor: number; mr: number; crit: number;
+  omnivamp: number; amp: number; shield: number;
   ready: number; busy: number; stunned: number; hidden: number; target: Live | null;
   summoned: boolean; casts: number; goal: number;
   /** A saját, bekapcsolt jellegei. */
   traits: Set<string>; vowUsed: boolean; donations: number;
+  /** A hatásos tárgyai (a Tolvajkesztyű helyett a két kisorsolt). */
+  fx: Set<string>; used: Set<string>; stacks: Record<string, number>;
+  burnUntil: number; burnDps: number; burnFrom: Live | null; woundUntil: number;
+  armorShred: number; mrShred: number; hasteUntil: number; brambleReady: number; gargoyle: number;
 };
 export type Team = { units: Unit[]; power?: number };
 
-function create(u: Unit, id: number, side: 0 | 1, cell: number, power: number, bonus: TraitBonus = {}, traits = new Set<string>()): Live {
+function create(u: Unit, id: number, side: 0 | 1, cell: number, power: number, bonus: TraitBonus = {}, traits = new Set<string>(), worn = u.items): Live {
   const d = UNITS[u.def];
-  const sum = (k: 'hp' | 'ad' | 'speed' | 'armor' | 'mana' | 'crit') => u.items.reduce((n, it) => n + (ITEMS[it][k] ?? 0), 0) + (bonus[k] ?? 0);
-  const hp = Math.round((d.hp * STAR_HP[u.star] * power + sum('hp')) * (1 + (bonus.hpPct ?? 0)));
+  type Key = 'hp' | 'hpPct' | 'ad' | 'speed' | 'armor' | 'mr' | 'ap' | 'mana' | 'crit' | 'omnivamp' | 'amp';
+  const sum = (k: Key) => worn.reduce((n, it) => n + (ITEMS[it]?.[k] ?? 0), 0) + ((bonus as Record<string, number>)[k] ?? 0);
+  const hp = Math.round((d.hp * STAR_HP[u.star] * power + sum('hp')) * (1 + sum('hpPct')));
+  const fx = new Set(worn);
+  const maxMana = d.mana ? Math.max(10, d.mana - (fx.has('bluebuff') ? 10 : 0)) : 0;
+  const ad = d.ad * STAR_AD[u.star] * power * (1 + sum('ad'));
   return {
-    id, def: u.def, star: u.star, items: u.items, side, cell,
-    hp, maxHp: hp, mana: d.mana ? Math.min(d.mana, sum('mana')) : 0, maxMana: d.mana,
-    ad: d.ad * STAR_AD[u.star] * power * (1 + sum('ad')), ap: 1 + (bonus.ap ?? 0), speed: d.speed * (1 + sum('speed')),
-    range: d.range, armor: d.armor + sum('armor'), crit: 0.25 + sum('crit'),
+    id, def: u.def, star: u.star, items: [...u.items], side, cell,
+    hp, maxHp: hp, mana: maxMana ? Math.min(maxMana, sum('mana')) : 0, maxMana,
+    ad, baseAd: ad, ap: 1 + sum('ap'), speed: d.speed * (1 + sum('speed')),
+    range: d.range, armor: d.armor + sum('armor'), mr: BASE_MR + sum('mr'), crit: 0.25 + sum('crit'),
+    omnivamp: sum('omnivamp'), amp: sum('amp'), shield: 0,
     ready: 0, busy: 0, stunned: 0, hidden: 0, target: null, summoned: false, casts: 0, goal: -1,
     traits, vowUsed: false, donations: 0,
+    fx, used: new Set(), stacks: {}, burnUntil: 0, burnDps: 0, burnFrom: null, woundUntil: 0,
+    armorShred: 0, mrShred: 0, hasteUntil: 0, brambleReady: 0, gargoyle: 0,
   };
 }
 
@@ -74,11 +89,14 @@ function traitBonus(def: string, tiers: Map<string, number>) {
   return { bonus, own };
 }
 
-function spawn(team: Team, side: 0 | 1, firstId: number, tiers: Map<string, number>): Live[] {
+function spawn(team: Team, side: 0 | 1, firstId: number, tiers: Map<string, number>, rand: Rng): Live[] {
+  const loot = COMPLETED_IDS.filter((x) => x !== 'thief');
   return team.units.filter((u) => u.slot >= 9).map((u, i) => {
     const own = u.slot - 9 + 4 * COLS;
     const t = traitBonus(u.def, tiers);
-    return create(u, firstId + i, side, side ? CELLS - 1 - own : own, team.power ?? 1, t.bonus, t.own);
+    // Tolvajkesztyű: minden harcban két véletlen kész tárgy
+    const worn = u.items.flatMap((it) => (it === 'thief' ? ['thief', loot[Math.floor(rand() * loot.length)], loot[Math.floor(rand() * loot.length)]] : [it]));
+    return create(u, firstId + i, side, side ? CELLS - 1 - own : own, team.power ?? 1, t.bonus, t.own, worn);
   });
 }
 
@@ -89,8 +107,8 @@ const snapshot = ({ id, def, star, items, side, cell, hp, maxHp, mana, maxMana }
 export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 'startAt'> {
   const rand = rng(seed);
   const tiers = [traitTiers(a), traitTiers(b)];
-  const left = spawn(a, 0, 0, tiers[0]);
-  const all = [...left, ...spawn(b, 1, left.length, tiers[1])];
+  const left = spawn(a, 0, 0, tiers[0], rand);
+  const all = [...left, ...spawn(b, 1, left.length, tiers[1], rand)];
   const fighters = all.map(snapshot);
   // Véletlen cselekvési sorrend, hogy egyik oldal se kapjon állandó előnyt.
   const order = all.map((u) => [rand(), u] as const).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
@@ -106,36 +124,103 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
   /** Elérhető ellenfelek, a legközelebbivel kezdve. */
   const enemies = (u: Live) => order.filter((e) => e.side !== u.side && canHit(e))
     .sort((x, y) => distance(u.cell, x.cell) - distance(u.cell, y.cell));
+  const allies = (u: Live) => order.filter((e) => e.side === u.side && e.hp > 0);
 
   function die(v: Live) {
     if (!UNITS[v.def].roams) occupied.delete(v.cell);
     events.push({ t, k: 'die', u: v.id });
   }
-  /** Sebzés utáni jellegek: Rapsztár öléskor gyorsul, a Házas egyszer visszagyógyul. */
-  function damaged(u: Live, v: Live) {
-    if (v.hp <= 0) {
-      die(v);
-      if (u.traits.has('rapsztar')) u.speed += UNITS[u.def].speed * TRAIT_FX.rapsztarPerKill;
-    } else if (v.traits.has('hazas') && !v.vowUsed && v.hp < v.maxHp * TRAIT_FX.hazasBelow) {
-      v.vowUsed = true;
-      heal(v, TRAIT_FX.hazasHeal[tiers[v.side].get('hazas')!]);
-    }
+  function stun(v: Live, ms: number) {
+    // Higanyezüst: az első 14 mp-ben nem kábítható
+    if (v.fx.has('quicksilver') && t < 14_000) return;
+    v.stunned = Math.max(v.stunned, t + ms);
+    events.push({ t, k: 'stun', u: v.id, d: ms });
   }
-  /** Képességsebzés: páncél nem csökkenti. */
-  function hit(u: Live, v: Live, amount: number) {
-    if (v.hp <= 0) return 0;
-    const dmg = Math.min(v.hp, Math.max(1, Math.round(amount)));
-    v.hp -= dmg;
-    events.push({ t, k: 'hit', u: u.id, v: v.id, hp: v.hp, dmg });
-    damaged(u, v);
-    return dmg;
+  function shield(v: Live, n: number) {
+    v.shield += Math.round(n);
+    events.push({ t, k: 'shield', u: v.id, n: Math.round(n) });
   }
   function heal(u: Live, amount: number) {
     if (u.hp <= 0) return;
-    const n = Math.min(u.maxHp - u.hp, Math.round(amount));
+    const n = Math.min(u.maxHp - u.hp, Math.round(amount * (u.woundUntil > t ? 0.67 : 1)));
     if (n <= 0) return;
     u.hp += n;
     events.push({ t, k: 'heal', u: u.id, hp: u.hp, n });
+  }
+  function burn(from: Live, v: Live, ms: number) {
+    v.burnUntil = Math.max(v.burnUntil, t + ms);
+    v.burnDps = Math.max(v.burnDps, v.maxHp * 0.01);
+    v.burnFrom = from;
+    v.woundUntil = Math.max(v.woundUntil, t + ms);
+  }
+  function titan(x: Live) {
+    if (!x.fx.has('titans') || (x.stacks.titans ?? 0) >= 25) return;
+    x.stacks.titans = (x.stacks.titans ?? 0) + 1;
+    x.ad += x.baseAd * 0.02;
+    x.ap += 0.02;
+    if (x.stacks.titans === 25) { x.armor += 20; x.mr += 20; }
+  }
+
+  /** Egyszeri, életerőhöz kötött tárgyhatások és jellegek, sebződés után. */
+  function wounded(u: Live, v: Live) {
+    if (v.hp <= 0) {
+      die(v);
+      if (u.traits.has('rapsztar')) u.speed += UNITS[u.def].speed * TRAIT_FX.rapsztarPerKill;
+      if (u.fx.has('striker')) u.amp += 0.05;
+      return;
+    }
+    const once = (item: string, below: number, run: () => void) => {
+      if (v.fx.has(item) && !v.used.has(item) && v.hp < v.maxHp * below) { v.used.add(item); run(); }
+    };
+    once('edgeofnight', 0.6, () => { v.hidden = t + 500; v.stunned = 0; v.speed *= 1.15; v.target = null; });
+    once('sterak', 0.6, () => { shield(v, v.maxHp * 0.4); v.ad *= 1.35; });
+    once('bloodthirster', 0.4, () => shield(v, v.maxHp * 0.25));
+    once('protectorsvow', 0.4, () => { shield(v, v.maxHp * 0.25); v.armor += 20; v.mr += 20; });
+    if (v.traits.has('hazas') && !v.vowUsed && v.hp < v.maxHp * TRAIT_FX.hazasBelow) {
+      v.vowUsed = true;
+      heal(v, TRAIT_FX.hazasHeal[tiers[v.side].get('hazas')!]);
+    }
+    // Tövismellény: megütve visszaszúr a mellette állóknak
+    if (v.fx.has('bramble') && v.brambleReady <= t) {
+      v.brambleReady = t + 2000;
+      for (const e of enemies(v)) if (distance(e.cell, v.cell) <= 1) hit(v, e, 100, false);
+    }
+  }
+
+  /** A sebzés útja: erősítés, ellenállás, pajzs, életerő. Visszaadja a ténylegesen okozott sebzést. */
+  function deal(u: Live, v: Live, raw: number, magic: boolean, crit: boolean) {
+    let amount = raw * (1 + u.amp);
+    if (u.fx.has('giantslayer') && v.maxHp > TANK_HP) amount *= 1.25;
+    if (crit && v.fx.has('bramble')) amount /= CRIT;
+    const resist = magic ? v.mr * (v.mrShred > t ? 0.5 : 1) : v.armor * (v.armorShred > t ? 0.7 : 1);
+    amount *= 100 / (100 + Math.max(0, resist));
+    if (v.fx.has('steadfast')) amount *= v.hp > v.maxHp / 2 ? 0.85 : 0.92;
+    let dmg = Math.max(1, Math.round(amount));
+    const absorbed = Math.min(v.shield, dmg);
+    v.shield -= absorbed;
+    dmg = Math.min(v.hp, dmg - absorbed);
+    v.hp -= dmg;
+    const dealt = dmg + absorbed;
+    if (u.omnivamp) heal(u, dealt * u.omnivamp);
+    if (u.fx.has('gunblade')) {
+      const low = allies(u).sort((x, y) => x.hp / x.maxHp - y.hp / y.maxHp)[0];
+      if (low) heal(low, dealt * 0.2);
+    }
+    titan(u);
+    titan(v);
+    return dealt;
+  }
+
+  /** Képességsebzés: a varázsellenállás csökkenti. A Végtelen él és az Ékköves kesztyű kritikussá teheti. */
+  function hit(u: Live, v: Live, amount: number, magic = true) {
+    if (v.hp <= 0) return 0;
+    const crit = magic && (u.fx.has('infinity') || u.fx.has('jeweled')) && rand() < u.crit;
+    const dmg = deal(u, v, amount * (crit ? CRIT : 1), magic, crit);
+    events.push({ t, k: 'hit', u: u.id, v: v.id, hp: v.hp, dmg });
+    if (magic && u.fx.has('voidstaff')) v.mrShred = Math.max(v.mrShred, t + 3000);
+    if (magic && u.fx.has('morello')) burn(u, v, 10_000);
+    wounded(u, v);
+    return dmg;
   }
 
   /** Az első lépés a legrövidebb úton egy olyan cella felé, ahonnan a célpont elérhető. */
@@ -188,6 +273,10 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
     const d = ability === 'heal' ? SKILL.healMs : ability === 'dance' ? SKILL.danceMs[s] : ability === 'key' ? SKILL.keyMs : 400;
     u.busy = t + d;
     events.push({ t, k: 'cast', u: u.id, d, ability });
+    if (u.fx.has('nashor')) u.hasteUntil = t + 5000;
+    // Ionikus szikra: a közelében varázsolni fáj
+    for (const e of enemies(u)) if (e.fx.has('ionic') && distance(e.cell, u.cell) <= 2) hit(e, u, u.maxMana * 1.6);
+    if (u.hp <= 0) return;
     const throwAt = (v: Live, look: 'charm' | 'cap' | 'bigball' | 'bolt' | 'paper', land: () => void) => {
       const fly = 150 + distance(u.cell, v.cell) * 90;
       events.push({ t, k: 'throw', u: u.id, v: v.id, d: fly, look });
@@ -195,11 +284,7 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
     };
     if (ability === 'charm') {
       const v = enemies(u)[0];
-      throwAt(v, 'charm', () => {
-        if (!canHit(v)) return;
-        v.stunned = Math.max(v.stunned, t + STUN_MS[s]);
-        events.push({ t, k: 'stun', u: v.id, d: STUN_MS[s] });
-      });
+      if (v) throwAt(v, 'charm', () => { if (canHit(v)) stun(v, STUN_MS[s]); });
     } else if (ability === 'coin') {
       events.push({ t, k: 'gold', u: u.id, n: 1 + Math.floor(rand() * 3) });
     } else if (ability === 'caps') {
@@ -225,8 +310,7 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
         if (!canHit(v)) return;
         hit(u, v, SKILL.quizDamage[s] * u.ap);
         if (v.hp <= 0 || v.hp >= v.maxHp * SKILL.quizFail) return;
-        v.stunned = Math.max(v.stunned, t + SKILL.quizStunMs);
-        events.push({ t, k: 'stun', u: v.id, d: SKILL.quizStunMs });
+        stun(v, SKILL.quizStunMs);
       });
     } else if (ability === 'key') {
       // Borgi 5 mp-ig maga körül pörgeti a kulcsot: közben nem üt és nem lép, de a mellette állókat sebzi.
@@ -256,21 +340,56 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
     }
   }
 
+  /** Másodpercenkénti tárgyhatások. */
+  function everySecond() {
+    for (const u of order) {
+      if (u.hp <= 0) continue;
+      if (u.burnUntil >= t && u.burnFrom) hit(u.burnFrom, u, u.burnDps, false);
+      if (u.hp <= 0) continue;
+      const even = t % 2000 === 0;
+      if (u.fx.has('archangel') && t % 5000 === 0) u.ap += 0.2;
+      if (u.fx.has('spiritvisage') && even) heal(u, (u.maxHp - u.hp) * 0.06);
+      if (u.fx.has('dragonclaw') && even) heal(u, u.maxHp * 0.025);
+      if (u.fx.has('adaptive') && u.range > 1 && u.maxMana) u.mana = Math.min(u.maxMana, u.mana + 2);
+      if (u.fx.has('quicksilver') && even && t <= 14_000) u.speed *= 1.03;
+      if (u.fx.has('crownguard') && t === 8000) { u.shield = 0; u.ap += 0.35; }
+      if (u.fx.has('sunfire') && even) {
+        const e = enemies(u).find((x) => distance(x.cell, u.cell) <= 2);
+        if (e) burn(u, e, 3000);
+      }
+      if (u.fx.has('gargoyle')) {
+        const n = order.filter((e) => e.side !== u.side && e.hp > 0 && e.target === u).length;
+        u.armor += (n - u.gargoyle) * 10;
+        u.mr += (n - u.gargoyle) * 10;
+        u.gargoyle = n;
+      }
+      // Ionikus szikra és Kiegyenlítő lepel: a közeli ellenfelek gyengébbek
+      const aura = u.fx.has('ionic') || (u.fx.has('evenshroud') && t <= 10_000);
+      if (aura) for (const e of enemies(u)) if (distance(e.cell, u.cell) <= 2) {
+        e.mrShred = Math.max(e.mrShred, t + 1100);
+        if (u.fx.has('evenshroud')) e.armorShred = Math.max(e.armorShred, t + 1100);
+      }
+    }
+  }
+
+  // Harc eleji tárgyhatások
+  for (const u of all) {
+    if (u.fx.has('crownguard')) shield(u, u.maxHp * 0.25);
+    if (u.fx.has('adaptive') && u.range <= 1) { u.armor += 25; u.mr += 25; }
+  }
+
   // Celeb: a harc elején a rajongók miatt a legközelebbi ellenfelek elkábulnak.
   for (const side of [0, 1] as const) {
     const celeb = tiers[side].has('celeb') && order.find((u) => u.side === side && u.traits.has('celeb'));
     if (!celeb) continue;
-    for (const v of enemies(celeb).slice(0, TRAIT_FX.celebTargets)) {
-      v.stunned = Math.max(v.stunned, TRAIT_FX.celebStunMs);
-      events.push({ t, k: 'stun', u: v.id, d: TRAIT_FX.celebStunMs });
-    }
+    for (const v of enemies(celeb).slice(0, TRAIT_FX.celebTargets)) stun(v, TRAIT_FX.celebStunMs);
   }
 
   // A4-es lap követő: lemásolja a csapat legerősebbjét.
   for (const u of all) {
     if (!u.traits.has('a4')) continue;
     const best = all.filter((x) => x.side === u.side && x !== u).sort((x, y) => y.ad - x.ad)[0];
-    if (best) { u.ad = Math.max(u.ad, best.ad); u.armor = Math.max(u.armor, best.armor); }
+    if (best) { u.ad = Math.max(u.ad, best.ad); u.baseAd = Math.max(u.baseAd, u.ad); u.armor = Math.max(u.armor, best.armor); }
   }
   // Mászó: a harc elején átmászik az ellenfél leghátsó egysége mellé.
   for (const u of order) {
@@ -293,6 +412,7 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
       if (u.hp <= 0 || !u.traits.has('paksi')) continue;
       for (const e of enemies(u)) if (distance(u.cell, e.cell) <= TRAIT_FX.radRange) hit(u, e, TRAIT_FX.radDamage * u.ap);
     }
+    if (t > 0 && t % 1000 === 0) everySecond();
     const due = pending.filter((p) => p.at <= t);
     pending = pending.filter((p) => p.at > t);
     for (const p of due) p.run();
@@ -315,21 +435,25 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
         continue;
       }
       if (u.ready > t) continue;
-      u.ready = t + 1000 / (u.speed * rage);
+      u.ready = t + 1000 / (u.speed * rage * (u.hasteUntil > t ? 1.6 : 1));
       const crit = rand() < u.crit;
       // Casino: jackpot vagy bebukás
       const luck = u.traits.has('casino') ? rand() : 1;
       const bet = luck < TRAIT_FX.casinoJackpot ? 3 : luck < TRAIT_FX.casinoJackpot + TRAIT_FX.casinoBust ? 0.5 : 1;
-      const dmg = Math.max(1, Math.round((u.ad * rage * (crit ? 1.4 : 1) * bet * 100) / (100 + target.armor)));
       if (u.traits.has('scammer') && target.maxMana) {
         const stolen = Math.min(target.mana, TRAIT_FX.scamMana);
         target.mana -= stolen;
         if (u.maxMana) u.mana = Math.min(u.maxMana, u.mana + stolen);
       }
-      target.hp = Math.max(0, target.hp - dmg);
-      if (u.maxMana) u.mana = Math.min(u.maxMana, u.mana + MANA_PER_ATTACK);
+      const dmg = deal(u, target, u.ad * rage * (crit ? CRIT : 1) * bet, false, crit);
+      if (u.maxMana) u.mana = Math.min(u.maxMana, u.mana + MANA_PER_ATTACK + (u.fx.has('shojin') ? 5 : 0));
+      // Támadáskor ható tárgyak
+      if (u.fx.has('guinsoo')) u.speed *= 1.05;
+      if (u.fx.has('kraken') && (u.stacks.kraken ?? 0) < 15) { u.stacks.kraken = (u.stacks.kraken ?? 0) + 1; u.ad += u.baseAd * 0.03; }
+      if (u.fx.has('redbuff')) burn(u, target, 5000);
+      if (u.fx.has('lastwhisper')) target.armorShred = Math.max(target.armorShred, t + 3000);
       events.push({ t, k: 'atk', u: u.id, v: target.id, hp: target.hp, mana: u.mana, crit, dmg });
-      damaged(u, target);
+      wounded(u, target);
     }
   }
   // SeeMTA: a túlélők a harc végén eladnak egy-egy kocsit.

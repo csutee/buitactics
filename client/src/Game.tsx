@@ -5,6 +5,7 @@ import {
 } from '../../shared/game.ts';
 import { Arena } from './Arena.ts';
 import { feed } from './feed.ts';
+import './itemStyles.ts';
 import { portraits } from './portraits.ts';
 import './game.css';
 
