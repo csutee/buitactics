@@ -33,6 +33,18 @@ const cellPos = (cell: number) => {
 };
 const slotPos = (slot: number) =>
   slot < BENCH ? new THREE.Vector3((slot - 4) * 1.25, 0, 6) : cellPos(slot - BENCH + 28);
+/** Az életerőcsík beosztása: ennyi életerőnként egy vonás. */
+const HP_TICK = 250;
+/** A csík előtti csillagjelvény: 1 bronz, 2 ezüst, 3 arany. */
+export function starBadge(star: number) {
+  const pts = (cx: number, cy: number, r: number) => Array.from({ length: 10 }, (_, i) => {
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    const q = i % 2 ? r * 0.45 : r;
+    return `${(cx + Math.cos(a) * q).toFixed(1)},${(cy + Math.sin(a) * q).toFixed(1)}`;
+  }).join(' ');
+  const spots = [[], [[8, 8.5, 5.5]], [[5, 9, 3.6], [11, 9, 3.6]], [[8, 5.6, 3.3], [4.6, 11, 3.3], [11.4, 11, 3.3]]][star] ?? [];
+  return `<svg class="star s${star}" viewBox="0 0 16 16" aria-label="${star} csillag">${spots.map(([x, y, r]) => `<polygon points="${pts(x, y, r)}"/>`).join('')}</svg>`;
+}
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export class Arena {
@@ -206,9 +218,8 @@ export class Arena {
         const tag = document.createElement('div');
         tag.className = `unit-tag${x.enemy ? ' enemy' : ''}`;
         tag.innerHTML = x.label ? `<b>${x.level ? `<s>${x.level}</s>` : ''}${esc(x.label)}</b>${x.life === undefined ? '' : `<i class="hp life"><i style="width:${x.life}%"></i></i>`}` :
-          `${x.star > 1 ? `<u class="s${x.star}">${'★'.repeat(x.star)}</u>` : ''}` +
-          `${x.unit ? '<i class="hp"><i></i></i>' : ''}${x.maxMana ? '<i class="mana"><i></i></i>' : ''}` +
-          `<span>${x.items.map((it) => `<span class="tile t-${it}">${ITEMS[it].icon}</span>`).join('')}</span>`;
+          `<span>${x.items.map((it) => `<span class="tile t-${it}">${ITEMS[it].icon}</span>`).join('')}</span>` +
+          (x.unit ? `<div class="hpbar">${starBadge(x.star)}<span class="meter"><i class="hp"><i></i></i>${x.maxMana ? '<i class="mana"><i></i></i>' : ''}</span></div>` : '');
         this.host.append(tag);
         e = {
           key: x.key, look, group, tag, unit: x.unit, from: x.pos.clone(), to: x.pos.clone(), moveAt: 0, moveMs: 1,
@@ -397,7 +408,10 @@ export class Arena {
       e.tag.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;
       const status = now < e.stunUntil ? '💫 Elkábult' : now < e.statusUntil ? e.status : '';
       if (e.tag.dataset.status !== status) e.tag.dataset.status = status;
-      if (e.maxHp) e.tag.style.setProperty('--hp', String(e.hp / e.maxHp));
+      if (e.maxHp) {
+        e.tag.style.setProperty('--hp', String(e.hp / e.maxHp));
+        e.tag.style.setProperty('--tick', `${(100 * HP_TICK) / e.maxHp}%`);
+      }
       if (e.maxMana) e.tag.style.setProperty('--mana', String(e.mana / e.maxMana));
     }
     this.shots = this.shots.filter((s) => {
