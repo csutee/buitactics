@@ -140,9 +140,20 @@ export class Arena {
     el.addEventListener('pointercancel', () => this.endDrag());
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     this.renderer.setAnimationLoop(() => this.frame());
+    addEventListener('models-ready', this.reload);
   }
 
+  /** Ha a saját modellek a játék indulása után töltődnek be, a figurák újraépülnek; a harc onnan folytatódik. */
+  private reload = () => {
+    if (!this.view) return;
+    const battle = this.battle;
+    this.sync([]);
+    this.battle = null;
+    this.setView(this.view, battle);
+  };
+
   destroy() {
+    removeEventListener('models-ready', this.reload);
     this.renderer.setAnimationLoop(null);
     this.observer.disconnect();
     this.sync([]);

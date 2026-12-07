@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LEGEND_BUILDERS, LEGEND_COLORS } from './legends.ts';
+import { buildModel, playModel, type Anim } from './models.ts';
 import { aqua, aszabo, ball, borgi, bui, car, csepszi, desh, gmar, hades, kartalib, kevin, key, szoboszlai, thommas } from './heroes.ts';
 import { Sculptor, box, cyl, face, lathe, sphere, torus, tube, type Model, type PartName } from './sculpt.ts';
 
@@ -163,7 +164,12 @@ function modelOf(kind: string) {
 export function makeFigure(kind: string, star = 1) {
   const g = new THREE.Group();
   const rig: Partial<Record<PartName, THREE.Group>> = {};
-  for (const [name, { pivot, geo }] of modelOf(kind)) {
+  // Saját 3D modell, ha van; animáció nélkül az egész modell a „test”, így lélegzik és előredől
+  const custom = buildModel(kind);
+  if (custom) {
+    g.add(custom.root);
+    rig.body = custom.root;
+  } else for (const [name, { pivot, geo }] of modelOf(kind)) {
     const joint = new THREE.Group();
     joint.position.set(...pivot);
     const mesh = new THREE.Mesh(geo, skinMaterial);
@@ -178,7 +184,7 @@ export function makeFigure(kind: string, star = 1) {
     ring.position.y = 0.04;
     g.add(ring);
   }
-  g.userData = { rig, kind, phase: g.id * 1.3 };
+  g.userData = { rig, kind, phase: g.id * 1.3, anim: custom?.anim ?? null };
   // Gmar magasabb a többieknél
   g.scale.setScalar([1, 0.9, 1.05, 1.25][star] * (kind === 'gmar' ? 1.3 : 1));
   return g;
@@ -188,7 +194,13 @@ export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ at
 
 /** Állás, séta, támadás, képesség és kábultság a testrészek forgatásával. */
 export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting, spinning }: Pose) {
-  const { rig, kind, phase } = g.userData as { rig: Partial<Record<PartName, THREE.Group>>; kind: string; phase: number };
+  const { rig, kind, phase, anim } = g.userData as { rig: Partial<Record<PartName, THREE.Group>>; kind: string; phase: number; anim: Anim | null };
+  // Animált modell: a saját animációi közül választunk
+  if (anim) {
+    const want = dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? 'cast' : attack > 0 && attack < 1 ? 'attack' : moving ? 'run' : 'idle';
+    playModel(anim, ms, want);
+    return;
+  }
   const t = ms / 1000 + phase;
   const swing = moving && !stunned ? Math.sin(t * 13) : 0;
   const breath = stunned ? 0 : Math.sin(t * 2.4);

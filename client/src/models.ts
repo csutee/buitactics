@@ -1,0 +1,117 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+
+// Saját 3D modellek: a client/src/models/<hős azonosítója>.glb fájlok. Elég bemásolni a fájlt, a build
+// magától felveszi. Ahol nincs modell, a kódból épített figura marad (figures.ts).
+// Ha a modellben vannak animációk, a nevük alapján használjuk őket (idle, run, attack, cast, stun, death, dance);
+// ha nincsenek, a modell egészét mozgatjuk (lélegzés, előredőlés ütéskor).
+
+const files = import.meta.glob('./models/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+
+/** Ilyen magasra méretezzük a modelleket, hogy illeszkedjenek a táblához és a többi figurához. */
+const HEIGHT = 2.05;
+/** Modellenkénti forgatás (radián), ha a generált modell nem szemből néz. */
+const TURN: Record<string, number> = {};
+
+type Source = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; skinned: boolean };
+const sources = new Map<string, Source>();
+
+const shades = new THREE.DataTexture(new Uint8Array([120, 175, 225, 255]), 4, 1, THREE.RedFormat);
+shades.needsUpdate = true;
+const outline = new THREE.MeshBasicMaterial({ color: '#1c0d26', side: THREE.BackSide });
+outline.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position + normalize(normal) * 0.006;');
+};
+outline.userData.shared = true;
+
+/** A modell anyagai a többi figurával egyező, rajzolt hatású árnyékolást kapnak. */
+function toon(scene: THREE.Object3D, skinned: boolean) {
+  const outlines: [THREE.Mesh, THREE.Mesh][] = [];
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const geo = o.geometry as THREE.BufferGeometry;
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    geo.userData.shared = true;
+    const old = o.material as THREE.MeshStandardMaterial;
+    const mat = new THREE.MeshToonMaterial({ map: old.map ?? null, color: old.map ? '#ffffff' : old.color, gradientMap: shades });
+    if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
+    mat.userData.shared = true;
+    o.material = mat;
+    o.castShadow = true;
+    // Körvonal csak csontváz nélküli modellnél: a mozgó csontos hálóhoz külön kellene kötni
+    if (!skinned) outlines.push([o, new THREE.Mesh(geo, outline)]);
+  });
+  for (const [mesh, line] of outlines) mesh.add(line);
+}
+
+async function load(kind: string, url: string) {
+  const gltf = await new GLTFLoader().loadAsync(url);
+  const scene = gltf.scene;
+  let skinned = false;
+  scene.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned = true; });
+  toon(scene, skinned);
+  // Méretezés: a talp a földön, középre igazítva, egységes magasságra
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(scene);
+  const size = box.getSize(new THREE.Vector3());
+  const k = HEIGHT / Math.max(0.001, size.y);
+  const root = new THREE.Group();
+  const center = box.getCenter(new THREE.Vector3());
+  scene.position.set(-center.x, -box.min.y, -center.z);
+  const holder = new THREE.Group();
+  holder.add(scene);
+  holder.scale.setScalar(k);
+  holder.rotation.y = TURN[kind] ?? 0;
+  root.add(holder);
+  sources.set(kind, { scene: root, clips: gltf.animations, skinned });
+}
+
+let ready = false;
+export const modelsReady: Promise<void> = Promise.allSettled(
+  Object.entries(files).map(([path, url]) => load(path.split('/').pop()!.replace(/\.glb$/, ''), url)),
+).then((results) => {
+  for (const r of results) if (r.status === 'rejected') console.warn('Nem sikerült betölteni egy modellt:', r.reason);
+  ready = true;
+  dispatchEvent(new Event('models-ready'));
+});
+
+export const modelsLoaded = () => ready;
+/** Van-e saját modell ehhez a hőshöz. */
+export const hasModel = (kind: string) => sources.has(kind);
+
+const CLIPS = { idle: /idle|stand/i, run: /run|walk/i, attack: /attack|punch|slash|hit/i, cast: /cast|spell|throw/i, stun: /stun|dizzy/i, death: /death|dying|die/i, dance: /dance/i };
+export type ClipName = keyof typeof CLIPS;
+export type Anim = { mixer: THREE.AnimationMixer; actions: Partial<Record<ClipName, THREE.AnimationAction>>; current: ClipName | null; last: number };
+
+/** A modell egy példánya, vagy null, ha ehhez a hőshöz nincs (még) modell. */
+export function buildModel(kind: string): { root: THREE.Group; anim: Anim | null } | null {
+  const src = sources.get(kind);
+  if (!src) return null;
+  const root = (src.skinned ? cloneSkinned(src.scene) : src.scene.clone(true)) as THREE.Group;
+  if (!src.clips.length) return { root, anim: null };
+  const mixer = new THREE.AnimationMixer(root);
+  const actions: Anim['actions'] = {};
+  for (const [name, re] of Object.entries(CLIPS) as [ClipName, RegExp][]) {
+    const clip = src.clips.find((c) => re.test(c.name));
+    if (!clip) continue;
+    const action = mixer.clipAction(clip);
+    if (name === 'death') { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+    actions[name] = action;
+  }
+  return { root, anim: { mixer, actions, current: null, last: 0 } };
+}
+
+/** Animált modellnél a játék állapotából választott animáció, lágy átmenettel. */
+export function playModel(anim: Anim, ms: number, want: ClipName) {
+  const dt = anim.last ? Math.min(0.1, (ms - anim.last) / 1000) : 0;
+  anim.last = ms;
+  const name = anim.actions[want] ? want : anim.actions.idle ? 'idle' : (Object.keys(anim.actions)[0] as ClipName | undefined);
+  if (name && name !== anim.current) {
+    const next = anim.actions[name]!;
+    next.reset().fadeIn(0.15).play();
+    if (anim.current) anim.actions[anim.current]?.fadeOut(0.15);
+    anim.current = name;
+  }
+  anim.mixer.update(dt);
+}

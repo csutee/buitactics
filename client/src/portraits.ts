@@ -2,8 +2,11 @@ import * as THREE from 'three';
 import { LEGENDS } from '../../shared/cosmetics.ts';
 import { MOBS, SHOP_UNITS, UNITS } from '../../shared/game.ts';
 import { dispose, makeFigure } from './figures.ts';
+import { hasModel } from './models.ts';
 
 let cache: Record<string, string> | null = null;
+// A saját modellek betöltése után a portrék is az új modellből készülnek
+addEventListener('models-ready', () => { cache = null; });
 
 /** A hősök 3D modelljéből készült arcképek a bolthoz és a sebzéspanelhez. Új modellnél maguktól frissülnek. */
 export function portraits(): Record<string, string> {
@@ -30,6 +33,8 @@ export function portraits(): Record<string, string> {
     const figure = makeFigure(def);
     figure.rotation.y = 0.25;
     figure.scale.setScalar(def.startsWith('runner') || def.startsWith('legend:') ? 2.6 : UNITS[def].cost === 0 ? 1.5 : UNITS[def].range > 1 ? 1 : 0.95);
+    // A saját modell valósághű arányú (kisebb fej), ezért közelebbről, a mellkastól felfelé
+    if (hasModel(def)) { figure.scale.multiplyScalar(1.5); figure.position.y = -1.3; }
     scene.add(figure);
     renderer.render(scene, camera);
     cache[def] = renderer.domElement.toDataURL();

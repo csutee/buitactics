@@ -17,7 +17,7 @@
 - `shared/ranked.ts`: rangsorolt szabályok (LP, MMR, előléptetés, pontcsökkenés), tiszta függvények.
 - `shared/game.ts`: hősök, tárgyak és minden hangolható szám. `server/combat.ts`: harcszimuláció, eseménylistát ad.
   `server/game.ts`: körök, bolt, carousel, botok; az időt kívülről kapja.
-- `client/src/Game.tsx`: meccs HUD, `Arena.ts`: Three.js tábla és harc-visszajátszás, `scenery.ts`: a pálya és környezete, `sculpt.ts`: modellező készlet, `heroes.ts`: hősmodellek, `figures.ts`: összerakás és animáció, `legends.ts`: kabalák, `portraits.ts`: ezekből készült arcképek, `feed.ts`: élő meccsadat.
+- `client/src/Game.tsx`: meccs HUD, `Arena.ts`: Three.js tábla és harc-visszajátszás, `scenery.ts`: a pálya és környezete, `sculpt.ts`: modellező készlet, `heroes.ts`: hősmodellek, `figures.ts`: összerakás és animáció, `legends.ts`: kabalák, `models.ts`: saját GLB modellek betöltése (`client/src/models/<hős>.glb`, animációk név szerint), `portraits.ts`: ezekből készült arcképek, `feed.ts`: élő meccsadat.
 
 ## Szabályok
 - A szervert a Node közvetlenül futtatja: csak törölhető TS szintaxis (nincs enum, paraméter-property), `.ts` végű importok.

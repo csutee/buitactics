@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from
 import { createRoot } from 'react-dom/client';
 import type { State } from '../../shared/types.ts';
 import { feed } from './feed.ts';
+import { modelsReady } from './models.ts';
 import { Home, Social } from './Lobby.tsx';
 import './style.css';
 
@@ -18,6 +19,9 @@ function App() {
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(true);
   const [skew, setSkew] = useState(0);
+  // A saját 3D modellek betöltése után újrarajzolunk, hogy a portrék is frissüljenek
+  const [, setModels] = useState(0);
+  useEffect(() => { modelsReady.then(() => setModels((n) => n + 1)); }, []);
   /** A megnyitott profil (saját vagy egy barát neve), vagy null a lobbyhoz. */
   const [profile, setProfile] = useState<string | null>(null);
 
