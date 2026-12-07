@@ -194,3 +194,8 @@ aside form { display: flex; gap: 8px; }
 .p-legends [aria-pressed='true'], .p-arenas [aria-pressed='true'] { outline: 3px solid var(--gold); outline-offset: 1px; }
 .p-legends button:disabled, .p-arenas button:disabled { opacity: 1; cursor: default; }
 .p-legends button:disabled:not([aria-pressed='true']), .p-arenas button:disabled:not([aria-pressed='true']) { opacity: .45; }
+
+/* Aranyérme ikon: a 🪙 emoji Windows 10-en nem jelenik meg, ezért rajzoljuk. A betűmérettel együtt nő. */
+.coin-icon { display: inline-block; flex: none; width: .9em; height: .9em; margin-right: .22em; vertical-align: -.1em; border-radius: 50%; font-style: normal;
+  background: radial-gradient(circle at 34% 30%, #fff7c8 0 12%, #ffd84a 32%, #e2a516 70%, #b97c06 100%);
+  box-shadow: inset 0 0 0 .07em #a86c00, inset 0 0 0 .17em #ffe27a55, 0 0 .25em #ffcf3a66; }

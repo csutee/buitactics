@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ITEMS, SKILL, addItem, combine, TRAIT_FX, UNITS, activeTraits, interest, roundKind, streakGold, type Unit } from '../shared/game.ts';
+import { AUG_FX, LOOT, ITEMS, SKILL, pvePlanningMs, addItem, combine, TRAIT_FX, UNITS, activeTraits, interest, roundKind, streakGold, type Unit } from '../shared/game.ts';
 import { simulate } from './combat.ts';
 import { Game } from './game.ts';
 
@@ -401,4 +401,163 @@ test('PvP-ben a vendég a gazda tábláján harcol; átnézéskor a másik tárg
   assert.deepEqual(g.view(1, now).items, ['blade', 'tear']);
   g.act(1, { type: 'walk', x: 99, z: 2 });
   assert.deepEqual(g.view(2, now).players[0].pos, [8.8, 2], 'a kabala helye a többieknek is látszik, a tábla szélén belül');
+});
+
+test('augment: 2-1-kor 3 ajánlat, egyszeri újrasorsolás, választás; aki nem választ, annak a sors dönt', () => {
+  let now = 0;
+  const g = new Game(players(2), 7, now);
+  while (!(g.stage === 2 && g.round === 1 && g.phase === 'planning')) {
+    assert.ok(g.seats.every((s) => !s.augOffer && !s.augments.length), 'túl korán jött az augment');
+    g.tick((now += 100));
+  }
+  const [me, other] = g.seats;
+  assert.equal(me.augOffer?.length, 3);
+  assert.equal(new Set(me.augOffer).size, 3);
+  // A botok azonnal választanak
+  assert.ok(g.seats.slice(2).every((s) => s.augments.length === 1 && !s.augOffer));
+  const first = [...me.augOffer!];
+  g.act(1, { type: 'augmentReroll' });
+  assert.ok(me.augOffer!.every((x) => !first.includes(x)), 'az újrasorsolás új ajánlatot ad');
+  assert.throws(() => g.act(1, { type: 'augmentReroll' }), /Már újrasorsoltad/);
+  const pick = me.augOffer![1];
+  g.act(1, { type: 'augment', i: 1 });
+  assert.deepEqual(me.augments, [pick]);
+  assert.equal(g.view(1, now).augmentOffer, null);
+  assert.deepEqual(g.view(2, now).players[0].augments, [pick]);
+  assert.throws(() => g.act(1, { type: 'augment', i: 0 }), /nincs augment/);
+  while (g.phase === 'planning') g.tick((now += 100));
+  assert.equal(other.augments.length, 1);
+  assert.equal(other.augOffer, null);
+});
+
+test('gazdasági augmentek: Thommas ajánlata, apuci kártyája, házi feladat', () => {
+  let now = 0;
+  const g = new Game(players(1), 9, now);
+  while (!(g.stage === 2 && g.round === 1 && g.phase === 'planning')) g.tick((now += 100));
+  const s = g.seats[0];
+  s.augOffer = ['apuci', 'piramis', 'hazi'];
+  const gold = s.gold;
+  g.act(1, { type: 'augment', i: 0 });
+  assert.equal(s.gold, gold + AUG_FX.apuciGold);
+  s.augments.push('piramis', 'hazi');
+  s.orbs = [];
+  // A következő körökben nincs kamat, de jár a piramis aranya és a házi XP.
+  s.gold = 50;
+  s.streak = 0;
+  const level = s.level, xp = s.xp;
+  while (g.round === 1) g.tick((now += 100));
+  assert.equal(s.gold, 50 + 5 + AUG_FX.piramisGold + (s.outcome?.won ? 1 : 0));
+  assert.ok(s.level > level || s.xp >= xp + AUG_FX.haziXp);
+});
+
+const team = (units: Unit[], augments: string[] = []) => ({ units, augments });
+
+test('Szundi gomb: a harc elején alszik, aztán gyorsabban üt', () => {
+  const { events } = simulate(team([u('thommas', 1, 12)], ['szundi']), team([u('thommas', 1, 12)]), 4);
+  assert.ok(!events.some((e) => e.k === 'atk' && e.u === 0 && e.t < AUG_FX.szundiMs));
+  assert.ok(events.some((e) => e.k === 'aug' && e.id === 'szundi'));
+});
+
+test('Piros lap: a legdrágább ellenfél 4, a saját legdrágább 2 mp-re kiáll', () => {
+  const { events } = simulate(team([u('thommas', 1, 12), u('borgi', 1, 13)], ['piroslap']), team([u('soki', 1, 12), u('aszabo', 1, 30)]), 4);
+  const stuns = events.filter((e) => e.k === 'stun' && e.t === 0).map((e) => e.k === 'stun' && [e.u, e.d]);
+  assert.deepEqual(stuns, [[3, AUG_FX.redCardMs], [1, AUG_FX.redCardSelfMs]]);
+});
+
+test("Kukásautó '22: 8 mp-nél végighajt, és a gyengéket elszállítja", () => {
+  const { events } = simulate(team([u('csepszi', 2, 12)], ['kukasauto']), team([u('golem', 1, 12), u('golem', 1, 30)]), 4);
+  const car = events.find((e) => e.k === 'car');
+  assert.ok(car?.k === 'car' && car.look === 'truck' && car.t === AUG_FX.truckAt);
+  assert.ok(events.some((e) => e.k === 'hit' && e.u === 0 && e.t > AUG_FX.truckAt && e.dmg > 0));
+});
+
+test('Ráadás és Lánykérés: egyszer, alacsony életerőnél', () => {
+  const { events } = simulate(team([u('thommas', 1, 12)], ['raadas', 'lanykeres']), team([u('golem', 1, 12)]), 4);
+  assert.equal(events.filter((e) => e.k === 'aug' && e.id === 'raadas').length, 1);
+  assert.equal(events.filter((e) => e.k === 'aug' && e.id === 'lanykeres').length, 1);
+});
+
+test('Pótvizsga: az ellenfélre tett kábítás 50%-kal hosszabb', () => {
+  const base = simulate(team([u('soki', 1, 33)]), team([u('creep', 1, 12)], []), 1).events.find((e) => e.k === 'stun')!;
+  const exam = simulate(team([u('soki', 1, 33)], ['potvizsga']), team([u('creep', 1, 12)], []), 1).events.find((e) => e.k === 'stun')!;
+  assert.ok(base.k === 'stun' && exam.k === 'stun' && exam.d === base.d * AUG_FX.examStun);
+});
+
+test('Harmadik energiaital és Kapitányi karszalag a kezdő életerőt módosítja', () => {
+  const plain = simulate(team([u('thommas', 1, 12), u('soki', 1, 30, ['vest'])]), team([u('creep', 1, 12)]), 1).fighters;
+  const energy = simulate(team([u('thommas', 1, 12), u('soki', 1, 30, ['vest'])], ['energiaital']), team([u('creep', 1, 12)]), 1).fighters;
+  const capt = simulate(team([u('thommas', 1, 12), u('soki', 1, 30, ['vest'])], ['kapitany']), team([u('creep', 1, 12)]), 1).fighters;
+  assert.equal(energy[0].maxHp, Math.round(plain[0].maxHp * (1 - AUG_FX.energyHp)));
+  assert.equal(capt[1].maxHp, Math.round(plain[1].maxHp * (1 + AUG_FX.captainHp)));
+  assert.equal(capt[0].maxHp, plain[0].maxHp);
+  assert.equal(capt[0].mana, AUG_FX.captainMana);
+});
+
+test('szörnyes kör: rövid tervezés, a szörnyek már tervezéskor a táblán állnak', () => {
+  let now = 0;
+  const g = new Game(players(1), 11, now);
+  while (g.phase === 'carousel') g.tick((now += 100));
+  assert.equal(g.kind, 'pve');
+  assert.equal(g.endsAt - g.startedAt, pvePlanningMs(1));
+  assert.equal(pvePlanningMs(1), 5000);
+  assert.equal(pvePlanningMs(2), 10_000);
+  assert.equal(pvePlanningMs(3), 10_000);
+  const v = g.view(1, now);
+  assert.equal(v.enemy.length, 2);
+  assert.ok(v.enemy.every((x) => x.def === 'creep'));
+  while (g.phase === 'planning') g.tick((now += 100));
+  assert.equal(g.view(1, now).enemy.length, 0, 'harcban már a visszajátszás mutatja őket');
+});
+
+test('zsákmányorb: szörnyenként esik, a kabalával kell felvenni, a tárgy a berepülés után jön', () => {
+  let now = 0;
+  const g = new Game(players(1), 12, now);
+  while (g.phase === 'carousel') g.tick((now += 100));
+  const s = g.seats[0];
+  // Erős csapat, hogy biztosan mindkét szörny meghaljon
+  s.units = [{ uid: 900, def: 'borgi', star: 3, items: [], slot: 12 }];
+  s.items = [];
+  while (g.phase === 'planning') g.tick((now += 100));
+  assert.equal(s.orbs.length, 2, 'két szörny, két orb');
+  assert.deepEqual(s.orbs.map((o) => o.kind).sort(), ['gold', 'item']);
+  while (g.phase !== 'result') g.tick((now += 100));
+  // A kör ne érjen véget séta közben, különben a következő kör aranya is beleszámítana.
+  g.endsAt = now + 60_000;
+  const gold = s.gold;
+  // Magától nem kerül sehova
+  for (let i = 0; i < 10; i++) g.tick((now += 100));
+  assert.ok(s.orbs.every((o) => o.taken === null));
+  assert.equal(s.items.length, 0);
+  // Átsétál mindkét orbon
+  for (const o of s.orbs) {
+    g.act(1, { type: 'walk', x: o.x, z: o.z });
+    for (let i = 0; i < 40 && o.taken === null; i++) g.tick((now += 100));
+    assert.notEqual(o.taken, null, 'felvette');
+  }
+  const item = s.orbs.find((o) => o.kind === 'item')!;
+  assert.equal(s.gold, gold + LOOT.creepGold);
+  // A tárgy a repülés végén érkezik
+  if (now < item.taken! + LOOT.flyMs) assert.equal(s.items.length, 0);
+  while (now < item.taken! + LOOT.flyMs) g.tick((now += 100));
+  g.tick((now += 100));
+  assert.deepEqual(s.items, [item.item]);
+  assert.equal(g.view(1, now).orbs.length, 2);
+});
+
+test('zsákmányorb: ami ottmarad, a következő harc elején magától begyűlik; a botok rögtön felveszik', () => {
+  let now = 0;
+  const g = new Game(players(1), 13, now);
+  while (g.phase === 'carousel') g.tick((now += 100));
+  const s = g.seats[0];
+  s.units = [{ uid: 900, def: 'borgi', star: 3, items: [], slot: 12 }];
+  const phase = () => g.phase;
+  while (phase() === 'planning') g.tick((now += 100));
+  while (phase() !== 'planning') g.tick((now += 100));
+  const bot = g.seats[1];
+  assert.ok(bot.orbs.every((o) => o.taken !== null), 'a bot felvette');
+  assert.ok(s.orbs.some((o) => o.taken === null));
+  const items = s.items.length;
+  while (phase() === 'planning') g.tick((now += 100));
+  for (let i = 0; i < 15; i++) g.tick((now += 100));
+  assert.ok(s.items.length > items, 'begyűlt');
 });

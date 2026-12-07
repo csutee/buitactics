@@ -1,6 +1,7 @@
 import {
   BENCH, COLS, ITEMS, MAX_LEVEL, ODDS, PLANNING_MS, POOL, ROWS, SHOP_UNITS, STAGE_DAMAGE, UNITS, XP_NEED,
-  MOBS, activeTraits, COMPONENT_IDS, addItem, combine, interest, roundKind, roundsIn, sellValue, streakGold,
+  LOOT, WALK_MS, cellXZ, pvePlanningMs, type Orb,
+  MOBS, activeTraits, COMPONENT_IDS, COMPLETED_IDS, AUGMENT_CHOICES, AUGMENT_EXTRA_MS, AUGMENT_IDS, AUGMENT_ROUNDS, AUG_FX, addItem, combine, interest, roundKind, roundsIn, sellValue, streakGold,
   type Battle, type CarouselView, type GameAction, type GameView, type Unit,
 } from '../shared/game.ts';
 import type { Player } from '../shared/types.ts';
@@ -25,7 +26,15 @@ type Seat = {
   legend: string; arena: string; pos: [number, number];
   /** Melyik játékos tábláján zajlik a harca (gazda), és ha ő a gazda, ki jött át hozzá. */
   host: number; guest: number | null; // csak a gyakorlópályán
+  /** Választott augmentek; a nyitott ajánlat, amíg nem választott; és az augmentek számlálói. */
+  augments: string[]; augOffer: string[] | null; augRerolled: boolean; aug: Record<string, number>;
+  /** A kabala útja a pos-ig: honnan és mikor indult, és meddig tart. */
+  walk: { x: number; z: number; at: number; ms: number };
+  /** Zsákmányorbok a saját táblán; granted: a jutalom már megérkezett. */
+  orbs: (Orb & { granted: boolean })[];
 };
+/** Egy szörny zsákmánya. */
+type Loot = { kind: 'gold'; n: number } | { kind: 'item'; item: string };
 type Walker = { seat: Seat; x: number; z: number; tx: number; tz: number; freeAt: number; aim: number; done: boolean };
 type Offer = { def: string; item: string; taken: number | null; x: number; z: number };
 
@@ -60,6 +69,8 @@ export class Game {
       idx, userId: p.id, name: p.name, bot: p.bot, hp: 100, gold: 0, level: 1, xp: 0, streak: 0, place: null,
       units: [], final: [], items: [], shop: [null, null, null, null, null], locked: false, watching: idx, lastOpponent: -1,
       battle: null, side: 0, opponent: null, paid: 0, outcome: null, enemy: [], legend: p.legend ?? LEGEND_IDS[idx % LEGEND_IDS.length], arena: p.arena ?? ARENA_IDS[idx % ARENA_IDS.length], pos: [...HOME] as [number, number], host: idx, guest: null,
+      augments: [], augOffer: null, augRerolled: false, aug: {},
+      walk: { x: HOME[0], z: HOME[1], at: 0, ms: 1 }, orbs: [],
     }));
     if (!sandbox) {
       this.nextRound(now);
@@ -98,21 +109,62 @@ export class Game {
     if (this.round > roundsIn(this.stage)) { this.stage++; this.round = 1; }
     for (const s of this.seats) { s.battle = null; s.outcome = null; s.opponent = null; }
     if (this.kind === 'carousel') return this.startCarousel(now);
+    const augmentRound = AUGMENT_ROUNDS.some(([st, r]) => st === this.stage && r === this.round);
     for (const s of this.alive()) {
       this.merge(s);
       const base = this.stage === 1 ? [0, 0, 2, 2, 3][this.round] : this.stage === 2 && this.round === 1 ? 4 : 5;
-      s.gold += base + interest(s.gold) + (this.stage > 1 ? streakGold(s.streak) : 0);
+      s.gold += base + this.interest(s) + (this.stage > 1 ? streakGold(s.streak) : 0);
+      this.roundAugments(s);
+      if (augmentRound) this.offerAugments(s);
       if (!s.locked) this.roll(s);
       s.locked = false;
       if (s.bot) this.playBot(s);
     }
-    this.setPhase('planning', now, PLANNING_MS);
+    const ms = this.kind === 'pve' ? pvePlanningMs(this.stage) : PLANNING_MS + (augmentRound ? AUGMENT_EXTRA_MS : 0);
+    this.setPhase('planning', now, ms);
+  }
+
+  // ---------- augmentek ----------
+
+  private interest(s: Seat) {
+    if ((s.aug.apuci ?? 0) > 0) { s.aug.apuci--; return 0; }
+    if (!s.augments.includes('doge')) return interest(s.gold);
+    return this.rand() < AUG_FX.dogeRugpull ? 0 : Math.min(AUG_FX.dogeCap, Math.floor(s.gold / 10));
+  }
+
+  /** Kör eleji augmenthatások, a kör aranya után. */
+  private roundAugments(s: Seat) {
+    if (s.augments.includes('hazi')) this.addXp(s, AUG_FX.haziXp);
+    if (s.augments.includes('piramis')) {
+      s.gold += AUG_FX.piramisGold;
+      s.aug.piramis = (s.aug.piramis ?? 0) + 1;
+      if (s.aug.piramis % AUG_FX.piramisEvery === 0) s.gold -= Math.floor(s.gold / 2);
+    }
+  }
+
+  /** Három különböző, még nem birtokolt augment; az újrasorsolás a mostaniakat is kihagyja. */
+  private offerAugments(s: Seat) {
+    const left = AUGMENT_IDS.filter((x) => !s.augments.includes(x) && !s.augOffer?.includes(x));
+    if (!left.length) return;
+    s.augOffer = this.shuffle(left).slice(0, AUGMENT_CHOICES);
+    if (s.bot) this.pickAugment(s, this.int(s.augOffer.length));
+  }
+
+  private pickAugment(s: Seat, i: number) {
+    const id = s.augOffer?.[i];
+    if (!id) throw new UserError('Nincs ilyen augment.');
+    s.augOffer = null;
+    s.augments.push(id);
+    if (id === 'piramis') s.gold += AUG_FX.piramisNow;
+    if (id === 'apuci') { s.gold += AUG_FX.apuciGold; s.aug.apuci = AUG_FX.apuciRounds; }
+    if (id === 'loot') s.items.push(this.pick(COMPLETED_IDS.filter((x) => x !== 'thief')));
   }
 
   tick(now: number) {
     if (this.over) return;
     if (this.phase === 'carousel') this.moveCarousel(now);
     if (this.phase === 'combat') this.payCoins(now);
+    if (!this.sandbox) this.collectOrbs(now);
     this.lastTick = now;
     if (now < this.endsAt) return;
     if (this.sandbox) {
@@ -135,6 +187,10 @@ export class Game {
 
   private startCombat(now: number) {
     const alive = this.alive();
+    // Aki nem választott időben, annak a sors választ.
+    for (const s of alive) if (s.augOffer) this.pickAugment(s, this.int(s.augOffer.length));
+    // A korábbi körből ottfelejtett orbok maguktól begyűlnek, hogy a zsákmány ne vesszen el.
+    for (const s of alive) for (const o of s.orbs) if (o.taken === null && o.at <= now) o.taken = now;
     for (const s of alive) this.fillBoard(s);
     const fight = (a: Seat, b: Team, name: string) => {
       const battle: Battle = { id: this.nextId++, startAt: now + 1000, ...simulate(a, b, this.int(2 ** 31)) };
@@ -142,7 +198,10 @@ export class Game {
       return battle;
     };
     if (this.kind === 'pve') {
-      for (const s of alive) fight(s, this.monsters(), 'Szörnyek');
+      for (const s of alive) {
+        const mobs = this.monsters();
+        this.dropLoot(s, fight(s, mobs, 'Szörnyek'), this.loot(mobs.units.length));
+      }
     } else {
       // Néhány keverésből azt választjuk, amelyikben a legkevesebb az ismételt ellenfél.
       let order = alive;
@@ -183,6 +242,70 @@ export class Game {
     return { units, power: boss ? 0.5 + this.stage * 0.25 : 1 };
   }
 
+  /** Szörnyenként egy zsákmány. Kis szörnyeknél egy tárgy és a többinek arany; a gólemeknél két tárgy, és a többiek osztoznak a szakasz aranyán. */
+  private loot(count: number): Loot[] {
+    const boss = this.round === 7;
+    const items = Math.min(count, boss ? 2 : 1);
+    const order = this.shuffle(Array.from({ length: count }, (_, i) => i));
+    const rest = count - items;
+    const loot: Loot[] = [];
+    order.forEach((mob, k) => {
+      if (k < items) loot[mob] = { kind: 'item', item: this.pick(ITEM_IDS) };
+      else {
+        const n = boss ? Math.floor(this.stage / rest) + (k - items < this.stage % rest ? 1 : 0) : LOOT.creepGold;
+        if (n > 0) loot[mob] = { kind: 'gold', n };
+      }
+    });
+    return loot;
+  }
+
+  /** A szörny ott hagyja a zsákmányát, ahol a visszajátszásban meghal. */
+  private dropLoot(s: Seat, b: Battle, loot: Loot[]) {
+    const mobs = b.fighters.filter((f) => f.side === 1 && !f.summoned);
+    const cell = new Map(mobs.map((f) => [f.id, f.cell]));
+    for (const e of b.events) {
+      if (e.k === 'move' && cell.has(e.u)) cell.set(e.u, e.cell);
+      if (e.k !== 'die' || !cell.has(e.u)) continue;
+      const l = loot[mobs.findIndex((f) => f.id === e.u)];
+      if (!l) continue;
+      const [x, z] = cellXZ(cell.get(e.u)!);
+      s.orbs.push({ id: this.nextId++, ...l, x, z, at: b.startAt + e.t + LOOT.dropMs, taken: null, granted: false });
+    }
+  }
+
+  /** A kabala pillanatnyi helye a saját tábláján. */
+  private walkPos(s: Seat, t: number): [number, number] {
+    const k = Math.min(1, Math.max(0, (t - s.walk.at) / s.walk.ms));
+    return [s.walk.x + (s.pos[0] - s.walk.x) * k, s.walk.z + (s.pos[1] - s.walk.z) * k];
+  }
+
+  /**
+   * Az orbot az veszi fel, akinek a kabalája az utolsó tick óta elhaladt mellette (a botokét rögtön).
+   * Az arany azonnal jár, a tárgy a berepülés végén kerül a tárgypadra.
+   */
+  private collectOrbs(now: number) {
+    for (const s of this.alive()) {
+      if (!s.orbs.length) continue;
+      // Vendégként a másik táblán áll, ott nem érheti el a sajátjait.
+      const away = (this.phase === 'combat' || this.phase === 'result') && s.host !== s.idx;
+      const [ax, az] = this.walkPos(s, this.lastTick);
+      const [bx, bz] = this.walkPos(s, now);
+      for (const o of s.orbs) {
+        if (o.taken === null && o.at <= now && (s.bot || (!away && segmentDistance(o.x, o.z, ax, az, bx, bz) <= LOOT.pickRadius))) {
+          o.taken = now;
+          this.version++;
+        }
+        if (o.taken === null || o.granted || now < o.taken + (o.kind === 'item' ? LOOT.flyMs : 0)) continue;
+        o.granted = true;
+        if (o.kind === 'item') s.items.push(o.item!);
+        else s.gold += o.n!;
+        this.version++;
+      }
+      // A felvett orbok még egy ideig a listában maradnak, hogy a kliens lejátszhassa az animációt.
+      s.orbs = s.orbs.filter((o) => !o.granted || now < o.taken! + LOOT.flyMs + 2000);
+    }
+  }
+
   /** Thommas érméi a visszajátszással egy időben érkeznek. */
   private payCoins(now: number) {
     for (const s of this.alive()) {
@@ -209,11 +332,10 @@ export class Game {
       if (this.kind === 'pvp') {
         s.streak = won ? Math.max(1, s.streak + 1) : Math.min(-1, s.streak - 1);
         if (won) s.gold++;
-      } else {
-        const drops = (this.round === 7 ? 2 : 1) - (won ? 0 : 1);
-        for (let i = 0; i < drops; i++) s.items.push(this.pick(ITEM_IDS));
-        if (won && this.round === 7) s.gold += this.stage;
+        if (!won && s.augments.includes('donate')) s.gold += AUG_FX.donateGold;
+        if (won && s.augments.includes('mplusz') && b.duration <= AUG_FX.mpluszMs) s.gold += AUG_FX.mpluszGold;
       }
+      // A szörnyek zsákmánya orbokban esik, a harc közben (dropLoot).
       this.addXp(s, 2);
     }
     // Egyszerre kiesőknél a kör előtti több életerő ér jobb helyezést.
@@ -232,6 +354,8 @@ export class Game {
     for (const d of s.shop) if (d) this.pool.set(d, this.pool.get(d)! + 1);
     s.units = [];
     s.shop = s.shop.map(() => null);
+    s.augOffer = null;
+    s.orbs = [];
     const rest = this.alive();
     if (rest.length === 1) { rest[0].place = 1; rest[0].final = rest[0].units.filter((u) => u.slot >= BENCH); }
     if (rest.length <= 1) this.over = true;
@@ -514,8 +638,10 @@ export class Game {
       if (!Number.isFinite(a.x) || !Number.isFinite(a.z)) return;
       const w = this.walkers.find((x) => x.seat === s);
       if (!w) {
-        // Carouselen kívül: a kabala sétál a saját tábláján, a többiek is látják
+        // Carouselen kívül: a kabala sétál a saját tábláján, a többiek is látják. Az útját az orbok miatt követjük.
+        const [x, z] = this.walkPos(s, this.lastTick);
         s.pos = [Math.max(-8.8, Math.min(8.8, a.x)), Math.max(-7, Math.min(7, a.z))];
+        s.walk = { x, z, at: this.lastTick, ms: Math.max(1, Math.hypot(s.pos[0] - x, s.pos[1] - z) * WALK_MS) };
         this.version++;
         return;
       }
@@ -527,6 +653,14 @@ export class Game {
     const sandboxOnly = a.type === 'spawn' || a.type === 'remove' || a.type === 'clear' || a.type === 'fight';
     if (sandboxOnly && !this.sandbox) throw new UserError('Ez csak a gyakorlópályán érhető el.');
     if (this.phase === 'carousel') throw new UserError('Előbb válassz a carouselről.');
+    if (a.type === 'augment' || a.type === 'augmentReroll') {
+      if (!s.augOffer) throw new UserError('Most nincs augmentválasztás.');
+      if (a.type === 'augment') this.pickAugment(s, a.i);
+      else if (s.augRerolled) throw new UserError('Már újrasorsoltad az augmenteket.');
+      else { s.augRerolled = true; this.offerAugments(s); }
+      this.version++;
+      return;
+    }
     if (this.sandbox) {
       if (a.type === 'buy' || a.type === 'reroll' || a.type === 'xp' || a.type === 'lock') return;
       if (sandboxOnly) {
@@ -571,15 +705,19 @@ export class Game {
       startedAt: this.startedAt, endsAt: this.endsAt, now, me: s.idx,
       // Átnézéskor a másik játékos tárgyai látszanak, mint a TFT-ben
       gold: s.gold, xp: s.xp, shop: s.shop, locked: s.locked, items: w.items,
-      players: this.seats.map(({ idx, name, bot, hp, level, streak, place, legend, arena, pos }) => ({ idx, name, bot, hp, level, streak, place, legend, arena, pos })),
+      augmentOffer: s.augOffer, augmentRerolled: s.augRerolled,
+      players: this.seats.map(({ idx, name, bot, hp, level, streak, place, legend, arena, pos, augments }) => ({ idx, name, bot, hp, level, streak, place, legend, arena, pos, augments })),
       watching: s.watching, units: w.units,
       battleId: battle?.id ?? null, battleSide: w.side, opponent: battle ? w.opponent : null,
       outcome: this.phase === 'result' ? w.outcome : null,
       over: this.over,
-      sandbox: this.sandbox, enemy: this.sandbox ? s.enemy : [],
+      // Szörnyes körben a szörnyek már tervezéskor a táblán állnak.
+      sandbox: this.sandbox, enemy: this.sandbox ? s.enemy : this.kind === 'pve' && this.phase === 'planning' ? this.monsters().units : [],
       board: battle ? w.host : w.idx,
       guest: battle ? (w.host === w.idx ? w.guest : w.idx) : null,
       otherBench: battle ? this.otherBench(w) : [],
+      // Hogy mi van a tárgyorbban, csak felvételkor derül ki.
+      orbs: this.seats[battle ? w.host : w.idx].orbs.map(({ granted: _, item, ...o }) => (o.taken === null ? o : { ...o, item })),
     };
   }
 
@@ -588,4 +726,12 @@ export class Game {
     const other = w.host === w.idx ? (w.guest === null ? null : this.seats[w.guest]) : this.seats[w.host];
     return other ? other.units.filter((u) => u.slot < BENCH) : [];
   }
+}
+
+/** A (px, pz) pont távolsága az (ax, az)–(bx, bz) szakasztól. */
+function segmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {
+  const dx = bx - ax, dz = bz - az;
+  const len = dx * dx + dz * dz;
+  const k = len ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len)) : 0;
+  return Math.hypot(px - (ax + dx * k), pz - (az + dz * k));
 }

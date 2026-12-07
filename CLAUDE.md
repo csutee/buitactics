@@ -14,6 +14,7 @@
 - `server/app.ts`: a parancsok `POST /api/<művelet>` hívások; a `/ws` csak teljes állapotot küld a kliensnek.
 - `client/public/hero.svg`: a lobby statikus háttere (hivatkozás: `style.css` `.art`). `main.tsx`: kapcsolat és belépés, `Lobby.tsx`: lobby és barátlista, `Profile.tsx`: profil, rangjelvények, meccstörténet.
 - `shared/cosmetics.ts`: választható kabalák és arénák; az arénák színvilága a `scenery.ts` `THEMES`-ében.
+- `shared/augments.ts`: augmentek (szövegek, számok, választókörök); a gazdasági hatások a `server/game.ts`-ben, a harciak a `combat.ts`-ben.
 - `shared/ranked.ts`: rangsorolt szabályok (LP, MMR, előléptetés, pontcsökkenés), tiszta függvények.
 - `shared/game.ts`: hősök, tárgyak és minden hangolható szám. `server/combat.ts`: harcszimuláció, eseménylistát ad.
   `server/game.ts`: körök, bolt, carousel, botok; az időt kívülről kapja.

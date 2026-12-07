@@ -1,19 +1,21 @@
 import * as THREE from 'three';
 import {
-  BENCH, COLS, ITEMS, SKILL, STAR_HP, UNITS, interest,
-  type Battle, type BattleEvent, type CarouselView, type GameView, type PlayerView, type Unit,
+  AUGMENTS, BENCH, HEX, ITEMS, LOOT, SKILL, STAR_HP, UNITS, WALK_MS, cellXZ, interest,
+  type Battle, type Orb, type BattleEvent, type CarouselView, type GameView, type PlayerView, type Unit,
 } from '../../shared/game.ts';
 import { animateFigure, dispose, makeFigure } from './figures.ts';
 import { THEMES, buildScenery } from './scenery.ts';
 import type { ArenaId } from '../../shared/cosmetics.ts';
 
-const SIZE = 1.45;
+const SIZE = HEX;
 type Handlers = {
   move: (uid: number, slot: number) => void;
   sell: (uid: number) => void;
   walk: (x: number, z: number) => void;
   inspect: (unit: Unit | null) => void;
   dragging: (unit: Unit | null) => void;
+  /** Hová repüljön a felvett tárgy (képernyőpont), ha van tárgypad. */
+  lootTarget?: () => { x: number; y: number } | null;
 };
 type Entity = {
   key: string; look: string; group: THREE.Group; tag: HTMLDivElement; unit: Unit | null;
@@ -34,10 +36,79 @@ type Mark = { mesh: THREE.Object3D; owner: Entity; at: number; until: number };
 type Wave = { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; from: THREE.Vector3; dir: THREE.Vector3; at: number; ms: number; length: number };
 type Car = { mesh: THREE.Object3D; points: THREE.Vector3[]; at: number; step: number };
 type Shot = { mesh: THREE.Object3D; from: Entity; to: Entity; at: number; ms: number };
+/** Zsákmányorb a táblán; picked: a felvétel effektjei már elindultak. */
+type OrbMesh = { orb: Orb; mesh: THREE.Group; spin: THREE.Object3D; picked: boolean };
+/** Rajzolt textúrák és a rájuk épülő sprite-anyagok, egyszer elkészítve; a dispose nem bántja őket. */
+const SPRITE_DRAW: Record<string, (c: CanvasRenderingContext2D, n: number) => void> = {
+  glow: (c, n) => {
+    const g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+    g.addColorStop(0, '#ffffffee');
+    g.addColorStop(0.3, '#ffffff66');
+    g.addColorStop(1, '#ffffff00');
+    c.fillStyle = g;
+    c.fillRect(0, 0, n, n);
+  },
+  star: (c, n) => {
+    // Négyágú csillám: két keskeny, elhalványuló sugár és egy fényes közép
+    c.translate(n / 2, n / 2);
+    for (const r of [0, Math.PI / 2]) {
+      c.save();
+      c.rotate(r);
+      const g = c.createLinearGradient(-n / 2, 0, n / 2, 0);
+      g.addColorStop(0, '#fff0');
+      g.addColorStop(0.5, '#fff');
+      g.addColorStop(1, '#fff0');
+      c.fillStyle = g;
+      c.beginPath();
+      c.ellipse(0, 0, n / 2, n / 22, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, n / 6);
+    g.addColorStop(0, '#fff');
+    g.addColorStop(1, '#fff0');
+    c.fillStyle = g;
+    c.fillRect(-n / 2, -n / 2, n, n);
+  },
+  question: (c, n) => {
+    c.font = `900 ${n * 0.8}px Inter, Arial, sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    // Csak fehér, enyhe árnyékkal, hogy a kék gömbön is olvasható legyen.
+    c.shadowColor = '#0006';
+    c.shadowBlur = n * 0.06;
+    c.fillStyle = '#ffffff';
+    c.fillText('?', n / 2, n * 0.54);
+  },
+};
+const spriteMaterials = new Map<string, THREE.SpriteMaterial>();
+function sprite(kind: string, color: string, scale: number) {
+  const key = `${kind}/${color}`;
+  let material = spriteMaterials.get(key);
+  if (!material) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    SPRITE_DRAW[kind](canvas.getContext('2d')!, 128);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    material = new THREE.SpriteMaterial({ map, color, transparent: true, depthWrite: false, blending: kind === 'question' ? THREE.NormalBlending : THREE.AdditiveBlending });
+    material.userData.shared = true;
+    spriteMaterials.set(key, material);
+  }
+  const s = new THREE.Sprite(material);
+  s.geometry.userData.shared = true;
+  s.scale.setScalar(scale);
+  return s;
+}
+/** Az orb lebegési magassága, és a felvétel animációjának hossza. */
+const ORB_Y = 0.55;
+const COIN_PICK_MS = 700;
+const ORB_BLUE = '#3aa8ff';
+const ITEM_PICK_MS = 220;
 
 const cellPos = (cell: number) => {
-  const r = Math.floor(cell / COLS);
-  return new THREE.Vector3(((cell % COLS) - 3 + (r % 2 ? 0.25 : -0.25)) * SIZE, 0, (r - 3.5) * SIZE * 0.87);
+  const [x, z] = cellXZ(cell);
+  return new THREE.Vector3(x, 0, z);
 };
 /** A vendég kispadja a tábla túloldalán, tükrözve. */
 const benchPos = (slot: number, top: boolean) => new THREE.Vector3((top ? -1 : 1) * (slot - 4) * 1.25, 0, top ? -6 : 6);
@@ -67,6 +138,8 @@ export function starBadge(star: number) {
   if (star <= 1) return '<svg class="rank s1" viewBox="0 0 10 10" aria-label="1 csillag"><polygon points="9.5,1 4.5,1 0.5,5 4.5,9 9.5,9 6.5,5"/></svg>';
   return `<svg class="rank s${star}" viewBox="0 0 14 14" aria-label="${star} csillag"><polygon points="7,0.6 13.4,7 7,13.4 0.6,7"/><polygon class="hole" points="7,4 10,7 7,10 4,7"/><rect class="nub" x="10.6" y="3.2" width="1.6" height="1.6"/><rect class="nub" x="10.6" y="9.2" width="1.6" height="1.6"/></svg>`;
 }
+/** Aranyérme ikon (a 🪙 emoji Windows 10-en üres négyzet). */
+const COIN_HTML = '<i class="coin-icon"></i>';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const itemTiles = (items: string[]) => items.map((it) => `<span class="tile t-${it}">${ITEMS[it].icon}</span>`).join('');
 
@@ -82,6 +155,7 @@ export class Arena {
   private waves: Wave[] = [];
   /** Lerakáskor a hexán szétfutó, halványuló gyűrű. */
   private pulses: { mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; at: number }[] = [];
+  private orbs = new Map<number, OrbMesh>();
   private map: ReturnType<typeof buildScenery>;
   /** A pálya (aréna) gyökere és fényei: a tábla gazdájának arénája szerint épül újra. */
   private root = new THREE.Group();
@@ -157,6 +231,7 @@ export class Arena {
     this.renderer.setAnimationLoop(null);
     this.observer.disconnect();
     this.sync([]);
+    this.syncOrbs([]);
     dispose(this.scene);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -214,7 +289,8 @@ export class Arena {
     side.top = fight !== null && view.battleSide === 1;
     this.map.ring.visible = carousel;
     this.map.setInterest(interest(view.gold));
-    if (carousel) { this.battle = null; this.clearSpins(); return; }
+    if (carousel) { this.battle = null; this.clearSpins(); this.syncOrbs([]); return; }
+    this.syncOrbs(view.orbs);
 
     const list: Item[] = view.units
       .filter((u) => u.slot < BENCH || !fight)
@@ -329,7 +405,7 @@ export class Arena {
       // A harcosok helyét csak a visszajátszott események mozgatják. Ha itt is a kezdőmezőre küldenénk őket,
       // minden szerverfrissítéskor (pl. aranyváltozáskor) visszaugranának oda.
       // A kabalák sétálnak az új helyükre, a többi egység azonnal ott van
-      const walk = x.key.startsWith('p') && !glide ? Math.max(1, e.to.distanceTo(x.pos) * 170) : glide || 1;
+      const walk = x.key.startsWith('p') && !glide ? Math.max(1, e.to.distanceTo(x.pos) * WALK_MS) : glide || 1;
       if (!fighter && (glide || x.unit?.slot !== -1)) this.glide(e, x.pos, walk, this.now());
     }
   }
@@ -365,7 +441,7 @@ export class Arena {
     const u = get(ev.u);
     if (!u) return;
     if (ev.k === 'car') {
-      this.drive(ev.path.map((c) => cellPos(c)), at, ev.step, ev.side === this.view!.battleSide);
+      this.drive(ev.path.map((c) => cellPos(c)), at, ev.step, ev.side === this.view!.battleSide, ev.look);
       return;
     }
     if (ev.k === 'move') {
@@ -421,8 +497,11 @@ export class Arena {
       if (!v) return;
       this.setHp(v, ev.hp);
       if (fresh) this.float(v, String(ev.dmg), 'magic');
+    } else if (ev.k === 'aug') {
+      const a = AUGMENTS[ev.id];
+      if (fresh && a) this.float(u, `${a.icon} ${a.name}`, 'coin');
     } else if (ev.k === 'gold') {
-      if (fresh) { this.float(u, `🪙 +${ev.n}`, 'coin'); this.coin(u, at); }
+      if (fresh) { this.float(u, `${COIN_HTML}+${ev.n}`, 'coin', true); this.coin(u, at); }
     } else {
       const v = get(ev.v);
       if (!v) return;
@@ -491,7 +570,7 @@ export class Arena {
   }
 
   /** Apuci autója: a pálya széléről érkezik, végighajt a cellákon, és kihajt. */
-  private drive(cells: THREE.Vector3[], at: number, step: number, ours: boolean) {
+  private drive(cells: THREE.Vector3[], at: number, step: number, ours: boolean, look?: 'truck') {
     if (this.now() >= at + (cells.length + 4) * step) return;
     const out = (p: THREE.Vector3, n: number) => p.clone().setX(p.x + Math.sign(p.x || 1) * SIZE * n);
     const first = cells[0], last = cells[cells.length - 1];
@@ -501,7 +580,8 @@ export class Arena {
     mesh.visible = false;
     this.scene.add(mesh);
     this.cars.push({ mesh, points, at, step });
-    this.later(at, () => this.flash(ours ? '🚗 Megjött apuci!' : '🚗 Az ellenfél apucija!'));
+    const text = look === 'truck' ? (ours ? "🚛 Kukásautó '22!" : '🚛 Jön az ellenfél kukásautója!') : ours ? '🚗 Megjött apuci!' : '🚗 Az ellenfél apucija!';
+    this.later(at, () => this.flash(text));
   }
 
   /** Aim Assist: piros célkereszt a megjelölt ellenfél lábánál és feje fölött. */
@@ -536,6 +616,163 @@ export class Arena {
     this.waves.push({ mesh, from: from.clone(), dir, at, ms, length });
   }
 
+  // ---------- zsákmányorbok ----------
+
+  private syncOrbs(list: Orb[]) {
+    const keep = new Set(list.map((o) => o.id));
+    for (const [id, m] of this.orbs) {
+      if (keep.has(id)) continue;
+      this.scene.remove(m.mesh);
+      dispose(m.mesh);
+      this.orbs.delete(id);
+    }
+    for (const orb of list) {
+      const m = this.orbs.get(orb.id);
+      if (m) { m.orb = orb; continue; }
+      const { mesh, spin } = this.orbMesh(orb);
+      mesh.position.set(orb.x, 0, orb.z);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      // Ami már régen felvett, annak az effektjei sem indulnak el újra (pl. később csatlakozva).
+      this.orbs.set(orb.id, { orb, mesh, spin, picked: orb.taken !== null && this.now() - orb.taken > 600 });
+    }
+  }
+
+  /**
+   * Arany: izzó, lassan pörgő érme ragyogással és csillámokkal.
+   * Tárgy: rejtélyes kék gömb nagy kérdőjellel és fénycsóvával; hogy mi van benne, csak felvételkor derül ki.
+   */
+  private orbMesh(orb: Orb) {
+    const mesh = new THREE.Group();
+    const spin = new THREE.Group();
+    spin.position.y = ORB_Y;
+    mesh.add(spin);
+    const gold = orb.kind === 'gold';
+    // A tárgyorb minden része ugyanaz a kék: nem árulja el, mi van benne.
+    const color = gold ? '#ffc93a' : ORB_BLUE;
+    if (gold) {
+      // Fényvisszaverő környezet nincs, ezért a csillogást a saját izzás adja, nem a fémesség.
+      const shiny = (c: string, glow: string) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.3, roughness: 0.22, emissive: glow, emissiveIntensity: 1 });
+      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.08, 36), shiny('#ffd84a', '#ff9d00'));
+      const face = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.1, 36), shiny('#fff0a0', '#ffc21a'));
+      for (const m of [coin, face]) { m.rotation.x = Math.PI / 2; m.castShadow = true; spin.add(m); }
+    } else {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.36, 32, 20),
+        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.8, roughness: 0.3, transparent: true, opacity: 0.9, depthWrite: false }));
+      ball.castShadow = true;
+      // A gömb nem ír mélységet, így a kérdőjel rajta látszik, de az előtte álló egységek eltakarják.
+      const mark = sprite('question', '#ffffff', 0.62);
+      mark.renderOrder = 10;
+      spin.add(ball, mark);
+      // Fénycsóva felfelé, hogy messziről is látszódjon
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.32, 3.2, 20, 1, true),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      beam.position.y = 1.6;
+      beam.name = 'beam';
+      mesh.add(beam);
+    }
+    const glow = sprite('glow', color, gold ? 1.7 : 2.1);
+    glow.name = 'glow';
+    spin.add(glow);
+    // Csillámok az orb körül, eltérő ütemben villannak fel
+    for (let i = 0; i < (gold ? 6 : 4); i++) {
+      const star = sprite('star', gold ? '#fff4c2' : color, 0);
+      const a = (i / (gold ? 6 : 4)) * Math.PI * 2;
+      star.position.set(Math.cos(a) * 0.48, Math.sin(a * 1.7) * 0.3, Math.sin(a) * 0.48);
+      star.name = 'star';
+      star.userData.phase = i * 1.9;
+      spin.add(star);
+    }
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.5, 40),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    ring.name = 'ring';
+    mesh.add(ring);
+    return { mesh, spin };
+  }
+
+  private animateOrb(m: OrbMesh, now: number, dt: number) {
+    const { orb, mesh, spin } = m;
+    if (now < orb.at) { mesh.visible = false; return; }
+    if (orb.taken !== null && now >= orb.taken) {
+      if (!m.picked) { m.picked = true; this.pickup(m); }
+      const k = (now - orb.taken) / (orb.kind === 'gold' ? COIN_PICK_MS : ITEM_PICK_MS);
+      mesh.visible = k < 1;
+      if (k >= 1) return;
+      mesh.getObjectByName('beam')?.scale.set(1 - k, 1, 1 - k);
+      if (orb.kind === 'gold') {
+        // Felpörög és felemelkedik, a végén összezsugorodik
+        spin.rotation.y += dt * 22;
+        spin.position.y = ORB_Y + k * 1.6;
+        spin.scale.setScalar(k < 0.7 ? 1 + k * 0.4 : (1.28 * (1 - k)) / 0.3);
+      } else spin.scale.setScalar(1 + k * 0.6 - k * k * 1.6);
+      return;
+    }
+    mesh.visible = true;
+    // Kipottyan a szörnyből: leesik és kettőt pattan, aztán lebeg
+    const age = now - orb.at;
+    const drop = age < 650 ? Math.abs(Math.cos((age / 650) * Math.PI * 1.5)) * (1 - age / 650) * 1.3 : 0;
+    spin.position.y = ORB_Y + drop + Math.sin(now / 380) * 0.07;
+    spin.rotation.y += dt * (orb.kind === 'gold' ? 1.6 : 0.6);
+    const glow = spin.getObjectByName('glow');
+    const base = orb.kind === 'gold' ? 1.7 : 2.1;
+    glow?.scale.setScalar(base * (1 + Math.sin(now / 240) * 0.12));
+    for (const star of spin.children) {
+      if (star.name !== 'star') continue;
+      // Rövid felvillanás, aztán szünet
+      const v = Math.sin(now / 210 + star.userData.phase);
+      star.scale.setScalar(v > 0.55 ? ((v - 0.55) / 0.45) * 0.42 : 0);
+    }
+    mesh.getObjectByName('ring')?.scale.setScalar(1 + Math.sin(now / 300) * 0.1);
+  }
+
+  /** A felvétel effektjei: az aranynál csillogó felirat, a tárgy pedig berepül a tárgypadra. */
+  private pickup(m: OrbMesh) {
+    const { orb } = m;
+    const from = this.screen(m.mesh.position.clone().setY(ORB_Y));
+    if (orb.kind === 'gold') {
+      const pop = document.createElement('div');
+      pop.className = 'loot-gold';
+      pop.innerHTML = `+${orb.n} ${COIN_HTML}`;
+      pop.style.left = `${from.x}px`;
+      pop.style.top = `${from.y}px`;
+      pop.onanimationend = () => pop.remove();
+      document.body.append(pop);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.4, 32),
+        new THREE.MeshBasicMaterial({ color: '#ffd24a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.copy(m.mesh.position).setY(0.06);
+      this.scene.add(ring);
+      this.pulses.push({ mesh: ring, at: this.now() });
+      return;
+    }
+    const to = this.on.lootTarget?.();
+    if (!to || !orb.item || !ITEMS[orb.item]) return;
+    const el = document.createElement('div');
+    el.className = `loot-fly tile t-${orb.item}`;
+    el.textContent = ITEMS[orb.item].icon;
+    document.body.append(el);
+    // Ív a tárgypad felé (másodfokú Bézier-görbe), útközben megnő, a végén visszakicsinyedik.
+    const ctrl = { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 160 };
+    const frames = Array.from({ length: 13 }, (_, i) => {
+      const t = i / 12;
+      const x = (1 - t) ** 2 * from.x + 2 * (1 - t) * t * ctrl.x + t * t * to.x;
+      const y = (1 - t) ** 2 * from.y + 2 * (1 - t) * t * ctrl.y + t * t * to.y;
+      const scale = 0.5 + Math.sin(t * Math.PI) * 0.9 + t * 0.5;
+      return { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale})`, opacity: t < 0.1 ? 0.5 + t * 5 : 1 };
+    });
+    const left = LOOT.flyMs - (this.now() - (orb.taken ?? this.now()));
+    el.animate(frames, { duration: Math.max(300, left), easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => el.remove();
+  }
+
+  /** Világkoordináta a képernyőn (az ablakhoz képest). */
+  private screen(v: THREE.Vector3) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const p = v.clone().project(this.camera);
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+  }
+
   /** Rövid felirat a pálya közepén. */
   private flash(text: string) {
     const s = document.createElement('div');
@@ -559,10 +796,11 @@ export class Arena {
     this.shots.push({ mesh, from: u, to: u, at, ms: 900 });
   }
 
-  private float(e: Entity, text: string, kind: string) {
+  private float(e: Entity, text: string, kind: string, html = false) {
     const s = document.createElement('em');
     s.className = kind;
-    s.textContent = text;
+    if (html) s.innerHTML = text;
+    else s.textContent = text;
     s.onanimationend = () => s.remove();
     e.tag.append(s);
   }
@@ -661,6 +899,7 @@ export class Arena {
       else if (s.mesh instanceof THREE.Group) s.mesh.rotation.set(p * 9, p * 6, 0);
       return true;
     });
+    for (const m of this.orbs.values()) this.animateOrb(m, now, dt);
     this.pulses = this.pulses.filter((r) => {
       const p = (now - r.at) / PULSE_MS;
       if (p >= 1) {
@@ -795,7 +1034,7 @@ export class Arena {
         this.scene.add(ring);
         this.pulses.push({ mesh: ring, at: this.now() + delay });
       }
-      this.glide(own, spot, spot.distanceTo(own.group.position) * 170, this.now());
+      this.glide(own, spot, spot.distanceTo(own.group.position) * WALK_MS, this.now());
       return;
     }
     const entity = this.entityAt(ev.clientX, ev.clientY);

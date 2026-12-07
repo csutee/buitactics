@@ -174,6 +174,7 @@ export const SHOP_UNITS = Object.keys(UNITS).filter((k) => UNITS[k].cost > 0);
 /** A gyakorlópályán az ellenfél oldalára lerakható szörnyek (a hősök mellett). */
 export const MOBS = ['creep', 'golem', 'hades'];
 
+export { AUGMENTS, AUGMENT_IDS, AUGMENT_ROUNDS, AUGMENT_CHOICES, AUGMENT_EXTRA_MS, AUG_FX, type AugmentDef } from './augments.ts';
 export { ITEMS, COMPONENTS, COMPLETED, COMPONENT_IDS, COMPLETED_IDS, addItem, combine, type ItemDef } from './items.ts';
 
 export const MANA_PER_ATTACK = 10;
@@ -201,6 +202,35 @@ export const MAX_LEVEL = 10;
 export const XP_NEED = [0, 2, 2, 6, 10, 20, 36, 60, 68, 68];
 export const STAGE_DAMAGE = [0, 0, 2, 5, 7, 9, 11, 17, 150];
 export const PLANNING_MS = 30_000;
+/** A szörnyes körök előtt nincs mit sokat tervezni: az 1. szakaszban 5, a 2-7-től 10 mp. */
+export const pvePlanningMs = (stage: number) => (stage <= 1 ? 5000 : 10_000);
+
+/** Hexa mérete és a cella közepe a tábla síkjában (x, z), az A oldal nézetéből. A kliens is ezt rajzolja. */
+export const HEX = 1.45;
+export const cellXZ = (cell: number): [number, number] => {
+  const r = Math.floor(cell / COLS);
+  return [((cell % COLS) - 3 + (r % 2 ? 0.25 : -0.25)) * HEX, (r - 3.5) * HEX * 0.87];
+};
+/** A kabala ennyi ms alatt tesz meg egy egységnyi utat. */
+export const WALK_MS = 170;
+/** Szörnyek zsákmánya: orbok, amiket a kabalával kell felvenni. */
+export const LOOT = {
+  /** Ilyen közel kell elmenni az orb mellett. */
+  pickRadius: 0.8,
+  /** A szörny halála után ennyivel jelenik meg az orb. */
+  dropMs: 700,
+  /** A tárgy ennyi ideig repül a tárgypadra; utána kerül oda. */
+  flyMs: 1100,
+  /** A tárgyat nem vivő kis szörnyek aranya. */
+  creepGold: 1,
+};
+export type Orb = {
+  id: number; kind: 'gold' | 'item'; item?: string; n?: number;
+  /** Hol fekszik a gazda tábláján, és mikor jelenik meg (szerveridő). */
+  x: number; z: number; at: number;
+  /** Mikor vették fel; null, ha még ott van. */
+  taken: number | null;
+};
 /** Bolt esélyei szintenként, 1–5 költségű egységekre. A hiányzó költségek esélye a meglévőkre oszlik. */
 export const ODDS = [
   [], [100, 0, 0, 0, 0], [100, 0, 0, 0, 0], [75, 25, 0, 0, 0], [55, 30, 15, 0, 0], [45, 33, 20, 2, 0],
@@ -245,7 +275,9 @@ export type BattleEvent =
   /** Aqua hulláma: a cellától a célpont felé söpör végig d ms alatt */
   | { t: number; k: 'wave'; u: number; cell: number; to: number; d: number }
   /** Apuci autója: a pálya szélétől a cellákon át halad, hexánként step ms alatt, aztán kimegy. */
-  | { t: number; k: 'car'; u: number; side: 0 | 1; path: number[]; step: number }
+  | { t: number; k: 'car'; u: number; side: 0 | 1; path: number[]; step: number; look?: 'truck' }
+  /** Egy augment hatása bekapcsolt ennél az egységnél (csak a felirathoz). */
+  | { t: number; k: 'aug'; u: number; id: string }
   | { t: number; k: 'spin'; u: number; cell: number; d: number }
   | { t: number; k: 'hit'; u: number; v: number; hp: number; dmg: number }
   | { t: number; k: 'heal'; u: number; hp: number; n: number }
@@ -265,6 +297,7 @@ export type Battle = {
 export type PlayerView = {
   idx: number; name: string; bot: boolean; hp: number; level: number; streak: number; place: number | null;
   legend: string; arena: string;
+  augments: string[];
   /** A kabala helye a saját tábláján (x, z). */
   pos: [number, number];
 };
@@ -272,12 +305,15 @@ export type GameView = {
   stage: number; round: number; kind: RoundKind; phase: 'carousel' | 'planning' | 'combat' | 'result';
   startedAt: number; endsAt: number; now: number; me: number;
   gold: number; xp: number; shop: (string | null)[]; locked: boolean; items: string[];
+  /** A saját augmentajánlat, amíg nem választottunk; és hogy a sorsolást elhasználtuk-e már. */
+  augmentOffer: string[] | null; augmentRerolled: boolean;
   players: PlayerView[];
   watching: number; units: Unit[];
   battleId: number | null; battleSide: 0 | 1; opponent: string | null;
   outcome: { won: boolean; damage: number } | null;
   over: boolean;
-  /** Gyakorlópálya: az ellenfél táblája (saját nézőpontjából, mint a units), harc nélkül is látszik. */
+  /** Az ellenfél táblája (saját nézőpontjából, mint a units), harc nélkül is látszik:
+   *  a gyakorlópályán, és a szörnyes körök tervezésekor a szörnyek. */
   sandbox: boolean; enemy: Unit[];
   /** Kinek a tábláján vagyunk: harcban a gazdáé, különben a nézett játékosé. */
   board: number;
@@ -285,6 +321,8 @@ export type GameView = {
   guest: number | null;
   /** Harcban a másik fél kispadja (szellemnél üres). */
   otherBench: Unit[];
+  /** A nézett tábla zsákmányorbjai. */
+  orbs: Orb[];
 };
 export type CarouselView = {
   units: { def: string; item: string; taken: number | null; x: number; z: number }[];
@@ -296,6 +334,7 @@ export type GameAction =
   | { type: 'move'; uid: number; slot: number } | { type: 'sell'; uid: number }
   | { type: 'item'; i: number; uid: number } | { type: 'forge'; i: number; j: number } | { type: 'watch'; idx: number }
   | { type: 'walk'; x: number; z: number }
+  | { type: 'augment'; i: number } | { type: 'augmentReroll' }
   // Csak a gyakorlópályán:
   | { type: 'spawn'; def: string; star: number; enemy: boolean } | { type: 'remove'; uid: number }
   | { type: 'clear'; enemy: boolean } | { type: 'fight' };

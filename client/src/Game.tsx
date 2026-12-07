@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
-  COMPONENTS, ITEMS, MAX_LEVEL, combine, MOBS, ODDS, SHOP_UNITS, TRAITS, activeTraits, STAR_AD, STAR_HP, UNITS, XP_NEED, interest, roundKind, roundsIn, sellValue, streakGold,
+  AUGMENTS, COMPONENTS, ITEMS, MAX_LEVEL, combine, MOBS, ODDS, SHOP_UNITS, TRAITS, activeTraits, STAR_AD, STAR_HP, UNITS, XP_NEED, interest, roundKind, roundsIn, sellValue, streakGold,
   type GameAction, type GameView, type Unit,
 } from '../../shared/game.ts';
 import { Arena } from './Arena.ts';
@@ -82,6 +82,9 @@ function TraitList({ title, units, tip }: { title?: string; units: { def: string
   );
 }
 
+/** Aranyérme ikon: a 🪙 emoji Windows 10-en üres négyzet, ezért CSS rajzolja. */
+const Coin = () => <i className="coin-icon" aria-hidden="true" />;
+
 const traitIcons = (def: string) => (UNITS[def].traits ?? []).map((t) => TRAITS[t].icon).join('');
 
 export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: string) => void }) {
@@ -112,6 +115,8 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
     el.style.top = `${Math.max(8, Math.min(tip.y, innerHeight - height - 8))}px`;
   }, [tip]);
   const [spawn, setSpawn] = useState<{ star: number; enemy: boolean }>({ star: 1, enemy: false });
+  // Az augmentválasztó elrejthető, hogy a táblát is lássuk, mint a TFT-ben.
+  const [augHidden, setAugHidden] = useState(false);
 
   // A szerver friss adatát mutatjuk: az egység közben szintet léphetett vagy eltűnhetett.
   const selected = picked && picked.uid > 0 ? feed.game?.units.find((u) => u.uid === picked.uid) ?? null : picked;
@@ -134,6 +139,12 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
         walk: (x, z) => act({ type: 'walk', x, z }),
         inspect: setSelected,
         dragging: setDragged,
+        // A felvett tárgy a tárgypad első üres helyére repül.
+        lootTarget: () => {
+          const el = document.querySelector('.items > i') ?? document.querySelector('.items > :last-child');
+          const r = el?.getBoundingClientRect();
+          return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+        },
       });
     } catch {
       setBroken(true);
@@ -177,6 +188,14 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
   const g = feed.game;
   const me = g?.players[g.me];
   const left = g ? Math.max(0, g.endsAt - Date.now() - feed.skew) : 0;
+  // Ha nő az arany, a számláló felvillan; a kulcs váltása indítja újra az animációt.
+  const lastGold = useRef<number | null>(null);
+  const [goldBump, setGoldBump] = useState(0);
+  useEffect(() => {
+    if (g?.gold === undefined) return;
+    if (lastGold.current !== null && g.gold > lastGold.current) setGoldBump(Date.now());
+    lastGold.current = g.gold;
+  }, [g?.gold]);
 
   const dragItem = (i: number) => (e: ReactPointerEvent) => {
     // Átnézéskor a másik játékos tárgyai látszanak, de nem a mieink
@@ -226,6 +245,9 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
   const planning = g?.phase === 'planning';
   // Saját oldalra csak hős, az ellenfélére hős vagy szörny.
   const roster = spawn.enemy ? [...MOBS, ...SHOP_UNITS] : SHOP_UNITS;
+  const offer = g && me && me.place === null && g.phase === 'planning' ? g.augmentOffer : null;
+  useEffect(() => { if (!offer) setAugHidden(false); }, [!offer]);
+  const augTip = (id: string) => showTip({ title: <>{AUGMENTS[id].icon} {AUGMENTS[id].name}</>, body: <><p>{AUGMENTS[id].text}</p><p className="hint">{UNITS[AUGMENTS[id].hero]?.name}</p></> });
   return (
     <div className={dragged || item ? 'game grabbing' : 'game'}>
       <div className="arena" ref={host} />
@@ -256,6 +278,32 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
             {g.watching !== g.me && <button onClick={() => act({ type: 'watch', idx: g.me })} title="Szóköz">Vissza a saját tábládra</button>}
           </div>}
 
+          {offer && (augHidden ? (
+            <button className="aug-reopen" onClick={() => setAugHidden(false)}>🎁 Augment választása</button>
+          ) : (
+            <div className="aug-pick" role="dialog" aria-label="Augment választása">
+              <h2>Válassz egy augmentet</h2>
+              <div className="cards">
+                {offer.map((id, i) => {
+                  const a = AUGMENTS[id];
+                  return (
+                    <button key={id} className={`aug-card ${a.kind}`} onClick={() => { setTip(null); act({ type: 'augment', i }); }}>
+                      <span className="face">{faces[a.hero] && <img src={faces[a.hero]} alt="" />}<i>{a.icon}</i></span>
+                      <b>{a.name}</b>
+                      <small>{UNITS[a.hero]?.name} · {a.kind === 'econ' ? 'Gazdaság' : 'Harc'}</small>
+                      <p>{a.text}</p>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="aug-actions">
+                <button disabled={g.augmentRerolled} onClick={() => act({ type: 'augmentReroll' })}>↻ Újrasorsolás{g.augmentRerolled ? ' (elhasználva)' : ''}</button>
+                <button onClick={() => setAugHidden(true)}>Tábla megtekintése</button>
+              </div>
+              <p className="hint">Ha nem választasz a harc kezdetéig, a sors dönt helyetted.</p>
+            </div>
+          ))}
+
           {g.outcome && (
             <div className={`center ${g.outcome.won ? 'won' : 'lost'}`}>
               {g.outcome.won ? 'Győzelem' : sandbox ? 'Vereség' : `Vereség, −${g.outcome.damage} életerő`}
@@ -276,6 +324,13 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
           </ol>}
 
           <div className="traits" aria-label="Jellegek">
+            {g.players[g.watching].augments.length > 0 && (
+              <div className="aug-owned" aria-label="Augmentek">
+                {g.players[g.watching].augments.map((id) => AUGMENTS[id] && (
+                  <span key={id} className="hex" onPointerEnter={augTip(id)} onPointerLeave={showTip(null)} aria-label={AUGMENTS[id].name}>{AUGMENTS[id].icon}</span>
+                ))}
+              </div>
+            )}
             <TraitList units={g.units.filter((u) => u.slot >= 9)} tip={showTip} />
             {sandbox && <TraitList title="Ellenfél" units={g.enemy} tip={showTip} />}
           </div>
@@ -334,7 +389,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                 <div className="title" {...hint(info.name, <><p>{(info.traits ?? []).map((t) => TRAITS[t].name).join(' · ') || 'Nincs jellege'}</p><p className="hint">{info.cost > 0 ? `Ár: ${info.cost} arany · ` : ''}{selected.star} csillag</p></>)}>
                   <b>{info.name}</b>
                   <span className="stars">{'★'.repeat(selected.star)}</span>
-                  {info.cost > 0 && <span className="cost">🪙 {info.cost}</span>}
+                  {info.cost > 0 && <span className="cost"><Coin />{info.cost}</span>}
                 </div>
                 <div className="bar hp"><i style={{ width: `${(100 * hp) / maxHp}%` }} /><span>{hp} / {maxHp}</span></div>
                 <div className="bar mana"><i style={{ width: `${info.mana ? (100 * mana) / info.mana : 0}%` }} /><span>{info.mana ? `${mana} / ${info.mana}` : 'Nincs mana'}</span></div>
@@ -383,7 +438,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                     {faces[d] && <img src={faces[d]} alt="" draggable={false} />}
                     {traitIcons(d) && <i className="ctraits" title={(UNITS[d].traits ?? []).map((t) => TRAITS[t].name).join(', ')}>{traitIcons(d)}</i>}
                     <small>{UNITS[d].skill ?? 'Szörny'}</small>
-                    <span><b>{UNITS[d].name}</b><b>{UNITS[d].cost ? `🪙 ${UNITS[d].cost}` : '👾'}</b></span>
+                    <span><b>{UNITS[d].name}</b><b>{UNITS[d].cost ? <><Coin />{UNITS[d].cost}</> : '👾'}</b></span>
                   </button>
                 ))}
               </div>
@@ -398,7 +453,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                   <i style={{ width: `${me.level < MAX_LEVEL ? (100 * g.xp) / XP_NEED[me.level] : 100}%` }} />
                 </div>
                 <span className="odds" title="Esély költség szerint">{ODDS[me.level].map((o, i) => <small key={i} className={`k${i + 1}`}>◆ {o}%</small>)}</span>
-                <b className="gold" title={`Kamat: +${interest(g.gold)}`}>🪙 {g.gold}</b>
+                <b key={goldBump} className={`gold${goldBump ? ' bump' : ''}`} title={`Kamat: +${interest(g.gold)}`}><Coin />{g.gold}</b>
                 <span className="streak" title={`Szériaarany: +${streakGold(me.streak)}`}>{me.streak < 0 ? '❄️' : '🔥'} {Math.abs(me.streak)}</span>
                 {g.watching === g.me && <span className="count">Tábla {board}/{me.level}</span>}
                 <button aria-pressed={g.locked} aria-label="Bolt zárolása" title="Bolt zárolása" onClick={() => act({ type: 'lock' })}>{g.locked ? '🔒' : '🔓'}</button>
@@ -407,8 +462,8 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                 {dragged ? <div className="sell">Eladás {sellValue(dragged.def, dragged.star)} aranyért</div> : (
                   <>
                     <div className="buttons">
-                      <button className="buyxp" disabled={g.gold < 4 || me.level >= MAX_LEVEL} onClick={() => act({ type: 'xp' })}><span>XP vétel<small>🪙 4</small></span><b>▲</b></button>
-                      <button className="reroll" disabled={g.gold < 2} onClick={() => act({ type: 'reroll' })}><span>Frissítés<small>🪙 2</small></span><b>↻</b></button>
+                      <button className="buyxp" disabled={g.gold < 4 || me.level >= MAX_LEVEL} onClick={() => act({ type: 'xp' })}><span>XP vétel<small><Coin />4</small></span><b>▲</b></button>
+                      <button className="reroll" disabled={g.gold < 2} onClick={() => act({ type: 'reroll' })}><span>Frissítés<small><Coin />2</small></span><b>↻</b></button>
                     </div>
                     {g.shop.map((d, i) => d ? (
                       <button key={i} className={`card c${UNITS[d].cost}`} disabled={g.gold < UNITS[d].cost} title={UNITS[d].text}
@@ -416,7 +471,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                         {faces[d] && <img src={faces[d]} alt="" draggable={false} />}
                     {traitIcons(d) && <i className="ctraits" title={(UNITS[d].traits ?? []).map((t) => TRAITS[t].name).join(', ')}>{traitIcons(d)}</i>}
                         <small>{UNITS[d].skill}</small>
-                        <span><b>{UNITS[d].name}</b><b>🪙 {UNITS[d].cost}</b></span>
+                        <span><b>{UNITS[d].name}</b><b><Coin />{UNITS[d].cost}</b></span>
                       </button>
                     ) : <div key={i} className="card empty" />)}
                   </>

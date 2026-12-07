@@ -1,5 +1,5 @@
 import {
-  COLS, COMPLETED_IDS, ITEMS, MANA_PER_ATTACK, SKILL, STAR_AD, STAR_HP, STUN_MS, TRAITS, TRAIT_FX, UNITS, activeTraits,
+  AUG_FX, COLS, COMPLETED_IDS, ITEMS, MANA_PER_ATTACK, SKILL, STAR_AD, STAR_HP, STUN_MS, TRAITS, TRAIT_FX, UNITS, activeTraits,
   type Battle, type BattleEvent, type Fighter, type ThrowLook, type TraitBonus, type Unit,
 } from '../shared/game.ts';
 
@@ -48,7 +48,7 @@ type Live = Fighter & {
   burnUntil: number; burnDps: number; burnFrom: Live | null; woundUntil: number;
   armorShred: number; mrShred: number; hasteUntil: number; brambleReady: number; gargoyle: number;
 };
-export type Team = { units: Unit[]; power?: number };
+export type Team = { units: Unit[]; power?: number; augments?: string[] };
 
 function create(u: Unit, id: number, side: 0 | 1, cell: number, power: number, bonus: TraitBonus = {}, traits = new Set<string>(), worn = u.items): Live {
   const d = UNITS[u.def];
@@ -109,14 +109,39 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
   const tiers = [traitTiers(a), traitTiers(b)];
   const left = spawn(a, 0, 0, tiers[0], rand);
   const all = [...left, ...spawn(b, 1, left.length, tiers[1], rand)];
+  const augs = [new Set(a.augments ?? []), new Set(b.augments ?? [])];
+  const has = (side: number, id: string) => augs[side].has(id);
+  const events: BattleEvent[] = [];
+  const proc = (u: Live, id: string) => events.push({ t, k: 'aug', u: u.id, id });
+  let t = 0;
+  // Az augmentek alapértékei még a kezdőállapot előtt, hogy a kliens a valódi életerőt lássa.
+  for (const u of all) {
+    const side = u.side;
+    if (has(side, 'energiaital')) {
+      u.speed *= 1 + AUG_FX.energySpeed;
+      u.hp = u.maxHp = Math.round(u.maxHp * (1 - AUG_FX.energyHp));
+    }
+    if (has(side, 'szundi')) { u.speed *= 1 + AUG_FX.szundiSpeed; u.armor += AUG_FX.szundiArmor; }
+    if (has(side, 'aimassist')) { u.crit += AUG_FX.aimCrit; if (u.range > 1) u.range++; }
+  }
+  for (const side of [0, 1] as const) {
+    if (!has(side, 'kapitany')) continue;
+    const team = all.filter((u) => u.side === side);
+    const captain = [...team].sort((x, y) => y.items.length - x.items.length || UNITS[y.def].cost - UNITS[x.def].cost || y.star - x.star)[0];
+    for (const u of team) {
+      if (u !== captain) { if (u.maxMana) u.mana = Math.min(u.maxMana, u.mana + AUG_FX.captainMana); continue; }
+      u.hp = u.maxHp = Math.round(u.maxHp * (1 + AUG_FX.captainHp));
+      u.ad *= 1 + AUG_FX.captainAd;
+      u.baseAd *= 1 + AUG_FX.captainAd;
+      u.ap += AUG_FX.captainAd;
+    }
+  }
   const fighters = all.map(snapshot);
   // Véletlen cselekvési sorrend, hogy egyik oldal se kapjon állandó előnyt.
   const order = all.map((u) => [rand(), u] as const).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
-  const events: BattleEvent[] = [];
   let pending: { at: number; run: () => void }[] = [];
   // DESH átjár a többieken, ezért nem foglal helyet.
   const occupied = new Set(all.filter((u) => !UNITS[u.def].roams).map((u) => u.cell));
-  let t = 0;
 
   const alive = (side: number) => all.filter((u) => u.side === side && u.hp > 0).length;
   const later = (ms: number, run: () => void) => pending.push({ at: t + ms, run });
@@ -133,6 +158,8 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
   function stun(v: Live, ms: number) {
     // Higanyezüst: az első 14 mp-ben nem kábítható
     if (v.fx.has('quicksilver') && t < 14_000) return;
+    // Pótvizsga: az ellenfél augmentje meghosszabbítja
+    if (has(1 - v.side, 'potvizsga')) ms = Math.round((ms * AUG_FX.examStun) / STEP) * STEP;
     v.stunned = Math.max(v.stunned, t + ms);
     events.push({ t, k: 'stun', u: v.id, d: ms });
   }
@@ -180,6 +207,15 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
       v.vowUsed = true;
       heal(v, TRAIT_FX.hazasHeal[tiers[v.side].get('hazas')!]);
     }
+    const augOnce = (id: string, below: number, run: () => void) => {
+      if (has(v.side, id) && !v.used.has(id) && v.hp > 0 && v.hp < v.maxHp * below) { v.used.add(id); proc(v, id); run(); }
+    };
+    augOnce('lanykeres', AUG_FX.ringBelow, () => heal(v, AUG_FX.ringHeal));
+    augOnce('raadas', AUG_FX.encoreBelow, () => {
+      v.hidden = t + AUG_FX.encoreMs;
+      v.target = null;
+      heal(v, v.maxHp * AUG_FX.encoreHeal);
+    });
     // Tövismellény: megütve visszaszúr a mellette állóknak
     if (v.fx.has('bramble') && v.brambleReady <= t) {
       v.brambleReady = t + 2000;
@@ -437,6 +473,27 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
     for (const v of enemies(celeb).slice(0, TRAIT_FX.celebTargets)) stun(v, TRAIT_FX.celebStunMs);
   }
 
+  // Piros lap: a bíró mindkét csapat legdrágább egységét kiállítja egy időre.
+  const priciest = (side: number) => order.filter((u) => u.side === side && u.hp > 0)
+    .sort((x, y) => UNITS[y.def].cost - UNITS[x.def].cost || y.star - x.star)[0];
+  for (const side of [0, 1] as const) {
+    if (!has(side, 'piroslap')) continue;
+    for (const [v, ms] of [[priciest(1 - side), AUG_FX.redCardMs], [priciest(side), AUG_FX.redCardSelfMs]] as const) {
+      if (!v) continue;
+      proc(v, 'piroslap');
+      stun(v, ms);
+    }
+  }
+  // Szundi gomb: a csapat átalussza a harc elejét.
+  for (const u of all) if (has(u.side, 'szundi')) {
+    u.busy = Math.max(u.busy, AUG_FX.szundiMs);
+    events.push({ t, k: 'stun', u: u.id, d: AUG_FX.szundiMs });
+  }
+  for (const side of [0, 1] as const) {
+    const first = has(side, 'szundi') && all.find((u) => u.side === side);
+    if (first) proc(first, 'szundi');
+  }
+
   // A4-es lap követő: lemásolja a csapat legerősebbjét.
   for (const u of all) {
     if (!u.traits.has('a4')) continue;
@@ -452,15 +509,35 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
     occupied.delete(u.cell);
     occupied.add(spot);
     u.cell = spot;
-    u.busy = TRAIT_FX.maszoMs;
+    u.busy = Math.max(u.busy, TRAIT_FX.maszoMs);
     events.push({ t, k: 'move', u: u.id, cell: spot, d: TRAIT_FX.maszoMs });
   }
 
   /** Gazdaggyerek (2): apuci autója a pálya széléről sorra elüti az ellenfeleket, aztán kihajt. */
   function daddy(side: 0 | 1) {
     const kid = order.find((u) => u.side === side && u.traits.has('gazdag'));
+    if (kid) drive(kid, undefined, (e) => {
+      hit(kid, e, TRAIT_FX.carDamage);
+      if (e.hp > 0) stun(e, TRAIT_FX.carStunMs);
+    });
+  }
+  /** Kukásautó '22: aki a sebzés után is a határ alatt van, azt elszállítja. */
+  function truck(side: 0 | 1) {
+    const owner = order.find((u) => u.side === side && u.hp > 0 && !u.summoned);
+    if (owner) drive(owner, 'truck', (e) => {
+      hit(owner, e, AUG_FX.truckDamage);
+      if (e.hp <= 0 || e.hp >= e.maxHp * AUG_FX.truckExecute) return;
+      events.push({ t, k: 'hit', u: owner.id, v: e.id, hp: 0, dmg: e.hp });
+      e.hp = 0;
+      e.shield = 0;
+      wounded(owner, e);
+    });
+  }
+  /** Egy jármű a pálya széléről sorra végigmegy az ellenfeleken, aztán kihajt; mindenkit egyszer ér el. */
+  function drive(kid: Live, look: 'truck' | undefined, run: (e: Live) => void) {
+    const side = kid.side;
     const targets = order.filter((e) => e.side !== side && canHit(e));
-    if (!kid || !targets.length) return;
+    if (!targets.length) return;
     const col = (c: number) => c % COLS;
     const row = (c: number) => Math.floor(c / COLS);
     const first = targets.sort((x, y) => Math.min(col(x.cell), 6 - col(x.cell)) - Math.min(col(y.cell), 6 - col(y.cell)))[0];
@@ -482,27 +559,34 @@ export function simulate(a: Team, b: Team, seed: number): Omit<Battle, 'id' | 's
     // Kihajt a legközelebbi oldalszélen.
     walk(row(cur) * COLS + (col(cur) < 3 ? 0 : COLS - 1));
     const step = TRAIT_FX.carStepMs;
-    events.push({ t, k: 'car', u: kid.id, side, path, step });
+    events.push({ t, k: 'car', u: kid.id, side, path, step, ...(look ? { look } : {}) });
     const runOver = new Set<Live>();
     // A kliens két hexányi pályán kívüli úttal kezd, ezért az első cellához 2 lépés kell.
     path.forEach((cell, i) => later((i + 2) * step, () => {
       for (const e of enemies(kid)) {
         if (runOver.has(e) || distance(e.cell, cell) > 1) continue;
         runOver.add(e);
-        hit(kid, e, TRAIT_FX.carDamage);
-        if (e.hp > 0) stun(e, TRAIT_FX.carStunMs);
+        run(e);
       }
     }));
   }
 
   for (; t < LIMIT && alive(0) && alive(1); t += STEP) {
     if (t === TRAIT_FX.carAt) for (const side of [0, 1] as const) if ((tiers[side].get('gazdag') ?? 0) >= 2) daddy(side);
+    if (t === AUG_FX.truckAt) for (const side of [0, 1] as const) if (has(side, 'kukasauto')) truck(side);
     // Gazdaggyerek (1): egyedül időnként aranyat dob.
     if (t > 0 && t % TRAIT_FX.gazdagGoldMs === 0) for (const u of order) {
       if (u.hp > 0 && u.traits.has('gazdag') && tiers[u.side].get('gazdag') === 1) events.push({ t, k: 'gold', u: u.id, n: 1 });
     }
     // Discord: másodpercenként mana
     if (t > 0 && t % 1000 === 0) for (const u of order) if (u.hp > 0 && u.maxMana && u.traits.has('discord')) u.mana = Math.min(u.maxMana, u.mana + TRAIT_FX.discordMana);
+    // Discord Nitro: az egész csapatnak
+    if (t > 0 && t % 1000 === 0) for (const u of order) if (u.hp > 0 && u.maxMana && has(u.side, 'nitro')) u.mana = Math.min(u.maxMana, u.mana + AUG_FX.nitroMana);
+    // Paks II: mindenki sugároz a szomszédos ellenfelekre
+    if (t > 0 && t % TRAIT_FX.radTickMs === 0) for (const u of order) {
+      if (u.hp <= 0 || !has(u.side, 'paks2')) continue;
+      for (const e of enemies(u)) if (distance(u.cell, e.cell) <= 1) hit(u, e, AUG_FX.paksDamage);
+    }
     // Paksi pacek: sugárzás a közelben állókra
     if (t > 0 && t % TRAIT_FX.radTickMs === 0) for (const u of order) {
       if (u.hp <= 0 || !u.traits.has('paksi')) continue;
