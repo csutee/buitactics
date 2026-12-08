@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LEGENDS } from '../../shared/cosmetics.ts';
 import { MOBS, SHOP_UNITS, UNITS } from '../../shared/game.ts';
-import { dispose, makeFigure } from './figures.ts';
+import { animateFigure, dispose, makeFigure } from './figures.ts';
 import { hasModel } from './models.ts';
 
 let cache: Record<string, string> | null = null;
@@ -36,6 +36,12 @@ export function portraits(): Record<string, string> {
     // A saját modell valósághű arányú (kisebb fej), ezért közelebbről, a mellkastól felfelé
     if (hasModel(def)) { figure.scale.multiplyScalar(1.5); figure.position.y = -1.3; }
     scene.add(figure);
+    // Animált modell: álló póz (különben alap T-póz, a csípő a nullponton), és ne vágja ki a kamera
+    animateFigure(figure, 0, { moving: false, attack: -1, cast: -1, stunned: false });
+    figure.traverse((o) => { o.frustumCulled = false; });
+    scene.updateMatrixWorld(true);
+    // Saját modell: a fejtető a kép felső részére kerüljön, a valódi (pózolt) magasság alapján
+    if (hasModel(def)) { figure.position.y += 2.15 - new THREE.Box3().setFromObject(figure, true).max.y; scene.updateMatrixWorld(true); }
     renderer.render(scene, camera);
     cache[def] = renderer.domElement.toDataURL();
     dispose(scene);
