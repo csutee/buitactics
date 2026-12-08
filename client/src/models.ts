@@ -77,11 +77,19 @@ async function load(kind: string, url: string) {
   holder.scale.setScalar(k);
   holder.rotation.y = TURN[kind] ?? 0;
   root.add(holder);
-  // Helyben futás: a csípőcsont vízszintes elmozdulását kivesszük, a helyváltoztatást a játék intézi
+  // Helyben futás: a csípőcsont vízszintes elmozdulását kivesszük, a helyváltoztatást a játék intézi.
+  // A függőleges tengelyt az álló animációból mérjük (futásnál az előrehaladás nagyobb lehet a csípőmagasságnál).
+  const hipsTrack = idle?.tracks.find((t) => /hips/i.test(t.name) && t.name.endsWith('.position'));
+  const sums = [0, 1, 2].map((a) => { let s = 0; const v = hipsTrack?.values ?? []; for (let i = a; i < v.length; i += 3) s += Math.abs(v[i]); return s; });
+  const upAxis = sums.indexOf(Math.max(...sums));
   for (const clip of gltf.animations) for (const track of clip.tracks) {
     if (!/hips/i.test(track.name) || !track.name.endsWith('.position')) continue;
+    // A csontváz saját tengelyei modellenként mások (a Mixamo csípője Z-felfelé áll): a függőleges az a
+    // tengely, amelyiken a csípő átlagosan a legmesszebb van a nullától (a csípőmagasság). A másik kettőt
+    // az első kulcskocka értékén rögzítjük, a fel-le ringás megmarad.
     const v = track.values;
-    for (let i = 3; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; }
+    const up = upAxis;
+    for (let i = 3; i < v.length; i += 3) for (let a = 0; a < 3; a++) if (a !== up) v[i + a] = v[a];
   }
   sources.set(kind, { scene: root, clips: gltf.animations, skinned });
 }
