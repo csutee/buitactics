@@ -25,7 +25,7 @@ type Entity = {
   slide?: boolean;
   /** A csúszás végén a földet érés pillanata (összenyomódáshoz) és az alap méret. */
   landAt?: number; baseScale?: number;
-  hitAt: number; swing: number; castAt: number; status: string; statusUntil: number; ability: string; abilityUntil: number; lunge: THREE.Vector3 | null; stunUntil: number; dyingAt: number; lag: number; dropAt: number;
+  hitAt: number; swing: number; cheerAt?: number; portalScale?: number; castAt: number; status: string; statusUntil: number; ability: string; abilityUntil: number; lunge: THREE.Vector3 | null; stunUntil: number; dyingAt: number; lag: number; dropAt: number;
   hp: number; maxHp: number; mana: number; maxMana: number; enemy: boolean;
 };
 type Item = {
@@ -124,6 +124,11 @@ const LAND_MS = 180;
 const PULSE_MS = 420;
 // Tempó, a TFT-hez igazítva: lassabb, súlyosabb ütések, látható repülés, és csak becsapódáskor fogy az életerő.
 const SWING_MS = 560;
+/** A kabala ugrásának hossza egység felvételekor/lerakásakor. */
+const CHEER_MS = 650;
+/** Portál a táblák között: ennyi ideig szívja be az egységeket, majd ennyi ideig dobja ki őket a másik táblán. */
+const PORTAL_IN = 650;
+const PORTAL_OUT = 750;
 const IMPACT = 0.45; // az ütés hányadánál csapódik be
 /** Saját modellű távolsági hős: a dobás/varázslás mozdulata hosszabb, a támadási időköz nagyobb részét kitölti. */
 function swingMs(def: string) {
@@ -163,6 +168,7 @@ export class Arena {
   private marks: Mark[] = [];
   private waves: Wave[] = [];
   /** Lerakáskor a hexán szétfutó, halványuló gyűrű. */
+  private portal: { at: number; mesh: THREE.Group } | null = null;
   private pulses: { mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; at: number }[] = [];
   private orbs = new Map<number, OrbMesh>();
   private map: ReturnType<typeof buildScenery>;
@@ -252,8 +258,10 @@ export class Arena {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     const d = Math.max(1.2, 1.75 / this.camera.aspect);
-    this.camera.position.set(0, 13.5 * d, 12.5 * d);
-    this.camera.lookAt(0, 0, 1.9);
+    // Vendégként a kamera a tábla túloldalán áll: mindenki a saját oldaláról látja a harcot, mint a TFT-ben
+    const k = side.top ? -1 : 1;
+    this.camera.position.set(0, 13.5 * d, 12.5 * d * k);
+    this.camera.lookAt(0, 0, 1.9 * k);
     Object.assign(this.scene.fog!, { near: 21 * d, far: 48 * d });
     this.camera.updateProjectionMatrix();
   }
@@ -288,14 +296,19 @@ export class Arena {
     const carousel = view.phase === 'carousel';
     const host = view.players[view.board];
     if (host) this.setArena(host.arena as ArenaId);
-    // Átsétálás a másik táblára: rövid felvillanás, mint a TFT portálja
+    // Átkelés a másik táblára: kék portál nyílik a tábla közepén, beszippantja a csapatot és átdobja (mint a TFT-ben).
+    // Más táblájának megnézésekor (felderítés) csak rövid felvillanás.
     if (this.boardOf !== -1 && this.boardOf !== view.board) {
-      this.host.classList.remove('warp');
-      void this.host.offsetWidth;
-      this.host.classList.add('warp');
+      if (view.watching === view.me && !carousel) this.openPortal(this.now());
+      else {
+        this.host.classList.remove('warp');
+        void this.host.offsetWidth;
+        this.host.classList.add('warp');
+      }
     }
     this.boardOf = view.board;
-    side.top = fight !== null && view.battleSide === 1;
+    const flip = fight !== null && view.battleSide === 1;
+    if (flip !== side.top) { side.top = flip; this.resize(); }
     this.map.ring.visible = carousel;
     this.map.setInterest(interest(view.gold));
     if (carousel) { this.battle = null; this.clearSpins(); this.syncOrbs([]); return; }
@@ -827,6 +840,86 @@ export class Arena {
     e.hp = hp;
   }
 
+  /** Kék örvény a tábla közepén; a saját egységek mozgását a frame() intézi. */
+  private openPortal(now: number) {
+    this.closePortal();
+    const g = new THREE.Group();
+    g.position.set(0, 0.06, 0);
+    const mat = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.5, 48), mat('#0b4fbf', 0.85));
+    disc.name = 'disc';
+    g.add(disc);
+    // Spirálkarok: elforgatott, egyre kisebb gyűrűdarabok
+    for (let i = 0; i < 4; i++) {
+      const arm = new THREE.Mesh(new THREE.RingGeometry(0.35 + i * 0.28, 0.5 + i * 0.28, 40, 1, i * 1.7, Math.PI * 1.2), mat(i % 2 ? '#7fe3ff' : '#3aa8ff', 0.75));
+      arm.position.y = 0.01 * (i + 1);
+      arm.name = 'arm';
+      g.add(arm);
+    }
+    const rim = new THREE.Mesh(new THREE.RingGeometry(1.45, 1.62, 56), mat('#bff3ff', 0.9));
+    rim.position.y = 0.05;
+    g.add(rim);
+    const light = new THREE.PointLight('#4fb8ff', 0, 9);
+    light.position.y = 1;
+    light.name = 'light';
+    g.add(light);
+    g.rotation.x = -Math.PI / 2;
+    g.scale.setScalar(0.01);
+    this.scene.add(g);
+    this.portal = { at: now, mesh: g };
+  }
+
+  private closePortal() {
+    if (!this.portal) return;
+    this.scene.remove(this.portal.mesh);
+    dispose(this.portal.mesh);
+    this.portal = null;
+    for (const e of this.entities.values()) if (e.portalScale !== undefined) { e.group.scale.setScalar(e.portalScale); e.portalScale = undefined; }
+  }
+
+  /** A portál állapota: 0–1 között nyílik és forog, a végén bezárul. A saját egységeket be-, majd kiszippantja. */
+  private animatePortal(now: number) {
+    const p = this.portal;
+    if (!p) return;
+    const t = now - p.at;
+    const total = PORTAL_IN + PORTAL_OUT;
+    if (t >= total + 250) return this.closePortal();
+    const open = Math.min(1, t / 250) * Math.min(1, Math.max(0, (total + 250 - t) / 300));
+    p.mesh.scale.setScalar(Math.max(0.01, open * (1 + Math.sin(now / 90) * 0.04)));
+    p.mesh.rotation.z = -now / 260;
+    (p.mesh.getObjectByName('light') as THREE.PointLight).intensity = open * 30;
+  }
+
+  /** A portálon áthaladó saját egység helye és mérete (beszippantás, majd ívben kidobás). */
+  private throughPortal(e: Entity, now: number) {
+    const p = this.portal;
+    if (!p || e.enemy || !(e.key === `p${this.view?.me}` || e.key.startsWith('u') || (e.key.startsWith('b') && !e.enemy))) return;
+    const t = now - p.at;
+    if (t >= PORTAL_IN + PORTAL_OUT) {
+      if (e.portalScale !== undefined) { e.group.scale.setScalar(e.portalScale); e.portalScale = undefined; }
+      return;
+    }
+    e.portalScale ??= e.group.scale.x;
+    const home = e.group.position.clone();
+    const center = new THREE.Vector3(0, 0, 0);
+    if (t < PORTAL_IN) {
+      // Beszippantás: spirálban a közép felé, közben zsugorodik
+      const k = t / PORTAL_IN;
+      const ease = k * k;
+      const pos = home.clone().lerp(center, ease);
+      const ang = ease * 2.4;
+      const x = pos.x * Math.cos(ang) - pos.z * Math.sin(ang), z = pos.x * Math.sin(ang) + pos.z * Math.cos(ang);
+      e.group.position.set(x, pos.y + Math.sin(k * Math.PI) * 0.4, z);
+      e.group.scale.setScalar(e.portalScale * Math.max(0.02, 1 - ease));
+    } else {
+      // Kidobás: a középből magas ívben a helyére, közben visszanő
+      const k = (t - PORTAL_IN) / PORTAL_OUT;
+      const pos = center.clone().lerp(home, 1 - (1 - k) * (1 - k));
+      e.group.position.set(pos.x, pos.y + Math.sin(k * Math.PI) * 2.4, pos.z);
+      e.group.scale.setScalar(e.portalScale * Math.min(1, 0.15 + k * 1.2));
+    }
+  }
+
   private frame() {
     const now = this.now();
     const dt = Math.min(0.1, (now - (this.lastFrame || now)) / 1000);
@@ -837,6 +930,7 @@ export class Arena {
       for (const d of due) d.run();
     }
     this.map.animate(performance.now());
+    this.animatePortal(now);
     const b = this.battle;
     if (b) {
       for (; this.played < b.events.length && b.startAt + b.events[this.played].t <= now; this.played++) {
@@ -858,6 +952,20 @@ export class Arena {
           e.group.scale.set(e.baseScale * (1 + s * 0.5), e.baseScale * (1 - s), e.baseScale * (1 + s * 0.5));
           if (k >= 1) e.landAt = undefined;
         }
+        this.throughPortal(e, now);
+        // Kabala: kis ugrás egy pördüléssel, földet éréskor összenyomódik
+        if (e.cheerAt !== undefined) {
+          const k = (now - e.cheerAt) / CHEER_MS;
+          if (k >= 1) { e.cheerAt = undefined; e.group.rotation.z = 0; }
+          else if (k >= 0) {
+            e.group.position.y += Math.sin(Math.min(1, k / 0.8) * Math.PI) * 0.55;
+            e.group.rotation.z = Math.sin(k * Math.PI * 2) * 0.18;
+            const sq = k > 0.8 ? Math.sin(((k - 0.8) / 0.2) * Math.PI) * 0.12 : 0;
+            const b = e.baseScale ?? e.group.scale.x;
+            e.baseScale = b;
+            e.group.scale.set(b * (1 + sq * 0.5), b * (1 - sq), b * (1 + sq * 0.5));
+          }
+        }
         const p = (now - e.hitAt) / SWING_MS;
         if (e.lunge && p >= 0 && p < 1) {
           const push = p < IMPACT ? -0.1 * Math.sin((p / IMPACT) * Math.PI / 2) : -0.1 + 0.42 * Math.sin(((p - IMPACT) / (1 - IMPACT)) * Math.PI) + 0.1 * ((p - IMPACT) / (1 - IMPACT));
@@ -877,7 +985,7 @@ export class Arena {
         }
         if (e.ability === 'key' && now < e.abilityUntil) e.group.rotation.y = -(now - e.castAt) / 160 * 1 + Math.PI / 2;
         if (now < e.stunUntil) e.group.rotation.z = Math.sin(now / 60) * 0.1;
-        else e.group.rotation.z = 0;
+        else if (e.cheerAt === undefined) e.group.rotation.z = 0;
       }
       // A csillaggyűrű (2★/3★) csak a carouselen látszik
       const starRing = e.group.getObjectByName('starRing');
@@ -1066,6 +1174,7 @@ export class Arena {
     // A megfogási pont és a hős talppontja közti eltolás: húzáskor a hős nem ugrik a kurzorhoz.
     const p = this.ground(ev.clientX, ev.clientY);
     const pos = entity.group.position;
+    this.cheer(this.now());
     this.drag = { entity, x: ev.clientX, y: ev.clientY, moved: false, dx: p ? pos.x - p.x : 0, dz: p ? pos.z - p.z : 0, h: pos.y };
     this.renderer.domElement.setPointerCapture(ev.pointerId);
     this.map.hexes.visible = this.view.phase === 'planning';
@@ -1128,7 +1237,14 @@ export class Arena {
     this.scene.add(ring);
     this.pulses.push({ mesh: ring, at: now + DROP_MS });
     if (target !== unit.slot) this.on.move(unit.uid, target);
+    this.cheer(now);
   };
+
+  /** A saját kabala örömében felugrik és megpördül, amikor egységet rakunk le (mint a TFT-ben). */
+  private cheer(now: number) {
+    const me = this.entities.get(`p${this.view?.me}`);
+    if (me && !(me.cheerAt && now - me.cheerAt < CHEER_MS)) me.cheerAt = now;
+  }
 
   private endDrag() {
     if (this.drag?.moved) this.on.dragging(null);

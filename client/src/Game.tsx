@@ -63,6 +63,13 @@ function AbilityText({ text, star }: { text: string; star?: number }) {
   );
 }
 
+/** Hány csillagos lenne az egység a vásárlás után (0, ha nem olvad össze semmivel), mint a TFT boltjában. */
+function buyStar(units: Unit[], def: string) {
+  const ones = units.filter((u) => u.def === def && u.star === 1).length;
+  if (ones < 2) return 0;
+  return units.filter((u) => u.def === def && u.star === 2).length >= 2 ? 3 : 2;
+}
+
 /** A jelleg leírása, fokozatai (az elért kiemelve) és a hősei, mint a TFT-ben. */
 function traitTip(id: string, count: number, tier: number, have: Set<string>) {
   const d = TRAITS[id];
@@ -484,9 +491,10 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                       <button className="reroll" disabled={g.gold < 2} onClick={() => act({ type: 'reroll' })}><span>Frissítés<small><Coin />2</small></span><b>↻</b></button>
                     </div>
                     {g.shop.map((d, i) => d ? (
-                      <button key={i} className={`card c${UNITS[d].cost}`} disabled={g.gold < UNITS[d].cost} title={UNITS[d].text}
+                      <button key={i} className={`card c${UNITS[d].cost}${buyStar(g.units, d) ? ` up up${buyStar(g.units, d)}` : ''}`} disabled={g.gold < UNITS[d].cost} title={UNITS[d].text ? abilityPlain(UNITS[d].text) : UNITS[d].name}
                         onClick={() => act({ type: 'buy', i })}>
                         {faces[d] && <img src={faces[d]} alt="" draggable={false} />}
+                        {buyStar(g.units, d) > 0 && <em className="upstar" aria-label={`Vásárlás után ${buyStar(g.units, d)} csillagos`}>{'★'.repeat(buyStar(g.units, d))}</em>}
                     {traitIcons(d) && <i className="ctraits" title={(UNITS[d].traits ?? []).map((t) => TRAITS[t].name).join(', ')}>{traitIcons(d)}</i>}
                         <small>{UNITS[d].skill}</small>
                         <span><b>{UNITS[d].name}</b><b><Coin />{UNITS[d].cost}</b></span>
