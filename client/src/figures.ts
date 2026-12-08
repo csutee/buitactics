@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LEGEND_BUILDERS, LEGEND_COLORS } from './legends.ts';
+import { UNITS } from '../../shared/game.ts';
 import { buildModel, playModel, type Anim } from './models.ts';
 import { aqua, aszabo, ball, borgi, bui, car, csepszi, desh, gmar, hades, kartalib, kevin, key, szoboszlai, thommas } from './heroes.ts';
 import { Sculptor, box, cyl, face, lathe, sphere, torus, tube, type Model, type PartName } from './sculpt.ts';
@@ -197,7 +198,9 @@ export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast
   const { rig, kind, phase, anim } = g.userData as { rig: Partial<Record<PartName, THREE.Group>>; kind: string; phase: number; anim: Anim | null };
   // Animált modell: a saját animációi közül választunk
   if (anim) {
-    const want = dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? 'cast' : attack > 0 && attack < 1 ? 'attack' : moving ? 'run' : 'idle';
+    // Távolsági hős (pl. varázsló) sima támadása is varázslás, nem ütés
+    const ranged = (UNITS[kind]?.range ?? 1) > 1;
+    const want = dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? 'cast' : attack > 0 && attack < 1 ? (ranged ? 'cast' : 'attack') : moving ? 'run' : 'idle';
     playModel(anim, ms, want);
     return;
   }
