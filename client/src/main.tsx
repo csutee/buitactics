@@ -141,4 +141,6 @@ function Auth({ act }: { act: Act }) {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+// A verziószámot a kitelepítés adja (GitHub Actions futásszám); helyben 'dev'
+const VERSION = import.meta.env.VITE_VERSION || 'dev';
+createRoot(document.getElementById('root')!).render(<><App /><div className="version">{VERSION}</div></>);

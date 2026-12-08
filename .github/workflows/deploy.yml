@@ -35,6 +35,8 @@ jobs:
       packages: write
     env:
       IMAGE: ghcr.io/${{ github.repository }}
+      # Növekvő verziószám: a workflow futásainak sorszáma
+      VERSION: v1.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,9 +50,11 @@ jobs:
         with:
           context: .
           push: true
+          build-args: VERSION=${{ env.VERSION }}
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:${{ env.VERSION }}
 
       - name: SSH-kulcs beállítása
         env:

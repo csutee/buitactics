@@ -4,7 +4,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+# A kitelepítés adja át (pl. v1.42); a Vite beleégeti a kliensbe
+ARG VERSION=dev
+RUN VITE_VERSION=$VERSION npm run build
 
 # 2. lépés: csak ami futáshoz kell: a szerver forrása (a Node közvetlenül futtatja), a kész kliens és a futásidejű csomagok
 FROM node:26-alpine
