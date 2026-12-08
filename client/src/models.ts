@@ -45,15 +45,28 @@ function toon(scene: THREE.Object3D, skinned: boolean) {
   for (const [mesh, line] of outlines) mesh.add(line);
 }
 
+const CLIPS = { idle: /idle|stand/i, run: /run|walk/i, attack: /attack|punch|slash|hit/i, cast: /cast|spell|throw/i, stun: /stun|dizzy/i, death: /death|dying|die/i, dance: /dance/i };
+
 async function load(kind: string, url: string) {
   const gltf = await new GLTFLoader().loadAsync(url);
   const scene = gltf.scene;
   let skinned = false;
   scene.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned = true; });
   toon(scene, skinned);
-  // Méretezés: a talp a földön, középre igazítva, egységes magasságra
+  // Méretezés: a talp a földön, középre igazítva, egységes magasságra.
+  // Animált modellnél az állóanimáció pózából mérünk: a Mixamo a csípőt a saját nullpontjához képest
+  // emeli, így az alapháló szerinti talppont a levegőben lenne.
+  const idle = gltf.animations.find((c) => CLIPS.idle.test(c.name)) ?? gltf.animations[0];
+  let posed: THREE.AnimationMixer | null = null;
+  if (skinned && idle) {
+    posed = new THREE.AnimationMixer(scene);
+    posed.clipAction(idle).play();
+    posed.update(0);
+  }
   scene.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(scene);
+  // Pontos mérés: csúcsonként, a csontok aktuális állásával és a teljes transzformációval
+  const box = new THREE.Box3().setFromObject(scene, true);
+  posed?.stopAllAction();
   const size = box.getSize(new THREE.Vector3());
   const k = HEIGHT / Math.max(0.001, size.y);
   const root = new THREE.Group();
@@ -88,7 +101,6 @@ export const hasDeath = (kind: string) => sources.get(kind)?.clips.some((c) => C
 /** Van-e saját modell ehhez a hőshöz. */
 export const hasModel = (kind: string) => sources.has(kind);
 
-const CLIPS = { idle: /idle|stand/i, run: /run|walk/i, attack: /attack|punch|slash|hit/i, cast: /cast|spell|throw/i, stun: /stun|dizzy/i, death: /death|dying|die/i, dance: /dance/i };
 export type ClipName = keyof typeof CLIPS;
 export type Anim = { mixer: THREE.AnimationMixer; actions: Partial<Record<ClipName, THREE.AnimationAction>>; current: ClipName | null; last: number };
 
