@@ -183,6 +183,7 @@ export function makeFigure(kind: string, star = 1) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.035, 8, 36), new THREE.MeshBasicMaterial({ color: star === 3 ? '#ffd24a' : '#cfe0ee' }));
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.04;
+    ring.name = 'starRing';
     g.add(ring);
   }
   g.userData = { rig, kind, phase: g.id * 1.3, anim: custom?.anim ?? null };

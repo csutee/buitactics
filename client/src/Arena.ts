@@ -879,6 +879,9 @@ export class Arena {
         if (now < e.stunUntil) e.group.rotation.z = Math.sin(now / 60) * 0.1;
         else e.group.rotation.z = 0;
       }
+      // A csillaggyűrű (2★/3★) csak a carouselen látszik
+      const starRing = e.group.getObjectByName('starRing');
+      if (starRing) starRing.visible = this.view?.phase === 'carousel';
       const aura = e.group.getObjectByName('aura') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
       if (aura) {
         aura.visible = e.hp > 0;
