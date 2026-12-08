@@ -190,14 +190,14 @@ export function makeFigure(kind: string, star = 1) {
   return g;
 }
 
-export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ attack: number; cast: number; stunned: boolean; dancing?: boolean; resting?: boolean; spinning?: boolean };
+export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ attack: number; cast: number; stunned: boolean; dancing?: boolean; resting?: boolean; spinning?: boolean; dying?: boolean };
 
 /** Állás, séta, támadás, képesség és kábultság a testrészek forgatásával. */
-export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting, spinning }: Pose) {
+export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting, spinning, dying }: Pose) {
   const { rig, kind, phase, anim } = g.userData as { rig: Partial<Record<PartName, THREE.Group>>; kind: string; phase: number; anim: Anim | null };
   // Animált modell: a saját animációi közül választunk
   if (anim) {
-    const want = dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? 'cast' : attack > 0 && attack < 1 ? 'attack' : moving ? 'run' : 'idle';
+    const want = dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? 'cast' : attack > 0 && attack < 1 ? 'attack' : moving ? 'run' : 'idle';
     playModel(anim, ms, want);
     return;
   }

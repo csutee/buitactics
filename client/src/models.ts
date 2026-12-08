@@ -64,6 +64,12 @@ async function load(kind: string, url: string) {
   holder.scale.setScalar(k);
   holder.rotation.y = TURN[kind] ?? 0;
   root.add(holder);
+  // Helyben futás: a csípőcsont vízszintes elmozdulását kivesszük, a helyváltoztatást a játék intézi
+  for (const clip of gltf.animations) for (const track of clip.tracks) {
+    if (!/hips/i.test(track.name) || !track.name.endsWith('.position')) continue;
+    const v = track.values;
+    for (let i = 3; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; }
+  }
   sources.set(kind, { scene: root, clips: gltf.animations, skinned });
 }
 
@@ -77,6 +83,8 @@ export const modelsReady: Promise<void> = Promise.allSettled(
 });
 
 export const modelsLoaded = () => ready;
+/** Van-e a hősnek saját halálanimációja (akkor nem dől el kódból). */
+export const hasDeath = (kind: string) => sources.get(kind)?.clips.some((c) => CLIPS.death.test(c.name)) ?? false;
 /** Van-e saját modell ehhez a hőshöz. */
 export const hasModel = (kind: string) => sources.has(kind);
 

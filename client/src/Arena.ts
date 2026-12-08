@@ -5,6 +5,7 @@ import {
 } from '../../shared/game.ts';
 import { animateFigure, dispose, makeFigure } from './figures.ts';
 import { THEMES, buildScenery } from './scenery.ts';
+import { hasDeath } from './models.ts';
 import type { ArenaId } from '../../shared/cosmetics.ts';
 
 const SIZE = HEX;
@@ -127,6 +128,7 @@ const IMPACT = 0.45; // az ütés hányadánál csapódik be
 const SHOT_MS = 380;
 const DEATH_DELAY = 250;
 const FALL_MS = 700;
+const DEATH_ANIM_MS = 2200;
 /** Tervezéskor a teljes életerő: alapérték csillag szerint, plusz a tárgyakból. A jellegek csak harcban számítanak. */
 function fullHp(u: Unit) {
   const add = (k: 'hp' | 'hpPct') => u.items.reduce((n, it) => n + (ITEMS[it]?.[k] ?? 0), 0);
@@ -449,7 +451,9 @@ export class Arena {
     } else if (ev.k === 'die') {
       u.dyingAt = at + DEATH_DELAY;
       this.later(at + DEATH_DELAY, () => this.setHp(u, 0));
-      this.later(at + DEATH_DELAY + FALL_MS, () => { if (u.dyingAt) this.show(u, false); });
+      // Saját halálanimációnál tovább látszik, hogy végigmenjen
+      const fall = hasDeath(this.battle!.fighters[ev.u].def) ? DEATH_ANIM_MS : FALL_MS;
+      this.later(at + DEATH_DELAY + fall, () => { if (u.dyingAt) this.show(u, false); });
     } else if (ev.k === 'stun') {
       u.stunUntil = Math.max(u.stunUntil, at + ev.d);
     } else if (ev.k === 'cast') {
@@ -853,10 +857,15 @@ export class Arena {
         }
         // Halál: eldől és lesüllyed
         if (e.dyingAt && now >= e.dyingAt) {
-          const f = Math.min(1, (now - e.dyingAt) / FALL_MS);
-          e.group.rotation.x = -f * f * 1.45;
-          e.group.position.y -= f * 0.25;
-          e.tag.style.opacity = String(1 - f);
+          if (e.group.userData.anim && hasDeath(e.group.userData.kind)) {
+            // A modell saját halálanimációja fut; a végén halványul el
+            e.tag.style.opacity = String(Math.max(0, 1 - (now - e.dyingAt) / 400));
+          } else {
+            const f = Math.min(1, (now - e.dyingAt) / FALL_MS);
+            e.group.rotation.x = -f * f * 1.45;
+            e.group.position.y -= f * 0.25;
+            e.tag.style.opacity = String(1 - f);
+          }
         }
         if (e.ability === 'key' && now < e.abilityUntil) e.group.rotation.y = -(now - e.castAt) / 160 * 1 + Math.PI / 2;
         if (now < e.stunUntil) e.group.rotation.z = Math.sin(now / 60) * 0.1;
@@ -870,6 +879,7 @@ export class Arena {
       animateFigure(e.group, now % 1e7, {
         moving: !e.slide && e.moveMs > 1 && now - e.moveAt < e.moveMs + 60,
         attack: (now - e.hitAt) / SWING_MS, cast: (now - e.castAt) / 700, stunned: now < e.stunUntil,
+        dying: !!e.dyingAt && now >= e.dyingAt,
         dancing: e.ability === 'dance' && now < e.abilityUntil, spinning: e.ability === 'key' && now < e.abilityUntil, resting: e.ability === 'heal' && now < e.abilityUntil,
       });
       v.copy(e.group.position).setY(e.group.position.y + 2.6 * e.group.scale.y * (e.key.startsWith('p') ? 0.55 : 1)).project(this.camera);
