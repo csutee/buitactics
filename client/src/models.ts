@@ -131,7 +131,8 @@ export function buildModel(kind: string): { root: THREE.Group; anim: Anim | null
 }
 
 /** Animált modellnél a játék állapotából választott animáció, lágy átmenettel. */
-export function playModel(anim: Anim, ms: number, want: ClipName) {
+/** progress (0–1) megadásakor a klip nem a saját tempójában fut, hanem ehhez igazodik: így egy támadás teljes mozdulata belefér a támadás idejébe. */
+export function playModel(anim: Anim, ms: number, want: ClipName, progress?: number) {
   const dt = anim.last ? Math.min(0.1, (ms - anim.last) / 1000) : 0;
   anim.last = ms;
   const name = anim.actions[want] ? want : anim.actions.idle ? 'idle' : (Object.keys(anim.actions)[0] as ClipName | undefined);
@@ -140,6 +141,11 @@ export function playModel(anim: Anim, ms: number, want: ClipName) {
     next.reset().fadeIn(0.15).play();
     if (anim.current) anim.actions[anim.current]?.fadeOut(0.15);
     anim.current = name;
+  }
+  const act = name ? anim.actions[name] : undefined;
+  if (act) {
+    act.timeScale = progress === undefined ? 1 : 0;
+    if (progress !== undefined) act.time = Math.min(0.999, Math.max(0, progress)) * act.getClip().duration;
   }
   anim.mixer.update(dt);
 }

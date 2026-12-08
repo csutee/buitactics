@@ -201,7 +201,7 @@ export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast
     // Távolsági hős (pl. varázsló) sima támadása is varázslás, nem ütés
     const ranged = (UNITS[kind]?.range ?? 1) > 1;
     const want = dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? 'cast' : attack > 0 && attack < 1 ? (ranged ? 'cast' : 'attack') : moving ? 'run' : 'idle';
-    playModel(anim, ms, want);
+    playModel(anim, ms, want, want === 'attack' || (want === 'cast' && !(cast > 0 && cast < 1)) ? attack : undefined);
     return;
   }
   const t = ms / 1000 + phase;

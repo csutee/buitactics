@@ -5,7 +5,7 @@ import {
 } from '../../shared/game.ts';
 import { animateFigure, dispose, makeFigure } from './figures.ts';
 import { THEMES, buildScenery } from './scenery.ts';
-import { hasDeath } from './models.ts';
+import { hasDeath, hasModel } from './models.ts';
 import type { ArenaId } from '../../shared/cosmetics.ts';
 
 const SIZE = HEX;
@@ -25,7 +25,7 @@ type Entity = {
   slide?: boolean;
   /** A csúszás végén a földet érés pillanata (összenyomódáshoz) és az alap méret. */
   landAt?: number; baseScale?: number;
-  hitAt: number; castAt: number; status: string; statusUntil: number; ability: string; abilityUntil: number; lunge: THREE.Vector3 | null; stunUntil: number; dyingAt: number; lag: number; dropAt: number;
+  hitAt: number; swing: number; castAt: number; status: string; statusUntil: number; ability: string; abilityUntil: number; lunge: THREE.Vector3 | null; stunUntil: number; dyingAt: number; lag: number; dropAt: number;
   hp: number; maxHp: number; mana: number; maxMana: number; enemy: boolean;
 };
 type Item = {
@@ -125,6 +125,13 @@ const PULSE_MS = 420;
 // Tempó, a TFT-hez igazítva: lassabb, súlyosabb ütések, látható repülés, és csak becsapódáskor fogy az életerő.
 const SWING_MS = 560;
 const IMPACT = 0.45; // az ütés hányadánál csapódik be
+/** Saját modellű távolsági hős: a dobás/varázslás mozdulata hosszabb, a támadási időköz nagyobb részét kitölti. */
+function swingMs(def: string) {
+  const u = UNITS[def];
+  return u && u.range > 1 && hasModel(def) ? Math.min(1200, Math.max(SWING_MS, 800 / u.speed)) : SWING_MS;
+}
+/** A lövedék a mozdulat ennyiedénél indul (saját modellnél a dobás elengedése). */
+const release = (def: string) => (swingMs(def) > SWING_MS ? 0.45 : 0.3);
 const SHOT_MS = 380;
 const DEATH_DELAY = 250;
 const FALL_MS = 700;
@@ -392,7 +399,7 @@ export class Arena {
         this.host.append(tag);
         e = {
           key: x.key, look, group, tag, unit: x.unit, from: x.pos.clone(), to: x.pos.clone(), moveAt: 0, moveMs: 1,
-          hitAt: 0, castAt: 0, status: '', statusUntil: 0, ability: '', abilityUntil: 0, lunge: null, stunUntil: 0, dyingAt: 0, lag: 1, dropAt: 0, hp: x.hp, maxHp: x.maxHp, mana: x.mana, maxMana: x.maxMana, enemy: x.enemy,
+          hitAt: 0, swing: SWING_MS, castAt: 0, status: '', statusUntil: 0, ability: '', abilityUntil: 0, lunge: null, stunUntil: 0, dyingAt: 0, lag: 1, dropAt: 0, hp: x.hp, maxHp: x.maxHp, mana: x.mana, maxMana: x.maxMana, enemy: x.enemy,
         };
         this.entities.set(x.key, e);
       }
@@ -527,7 +534,7 @@ export class Arena {
       u.mana = ev.mana;
       const { def } = this.battle!.fighters[ev.u];
       const ranged = UNITS[def].range > 1;
-      const impact = at + (ranged ? SWING_MS * 0.3 + SHOT_MS : SWING_MS * IMPACT);
+      const impact = at + (ranged ? swingMs(def) * release(def) + SHOT_MS : SWING_MS * IMPACT);
       const hp = ev.hp;
       this.later(impact, () => {
         this.setHp(v, Math.min(v.hp, hp));
@@ -535,9 +542,10 @@ export class Arena {
       });
       if (!fresh) return;
       u.hitAt = at;
+      u.swing = swingMs(def);
       u.lunge = ranged ? null : aim.normalize();
       // A lövedék a lendítés után indul
-      const fire = at + SWING_MS * 0.3;
+      const fire = at + u.swing * release(def);
       if (def === 'soki') this.shoot(u, v, fire, SHOT_MS, '#ffc2e2', 0.12);
       if (def === 'aszabo') this.shoot(u, v, fire, SHOT_MS, '#c79bff', 0.14);
       if (def === 'kartalib') this.toss(u, v, fire, SHOT_MS, 'shot-cap');
@@ -878,7 +886,7 @@ export class Arena {
       }
       animateFigure(e.group, now % 1e7, {
         moving: !e.slide && e.moveMs > 1 && now - e.moveAt < e.moveMs + 60,
-        attack: (now - e.hitAt) / SWING_MS, cast: (now - e.castAt) / 700, stunned: now < e.stunUntil,
+        attack: (now - e.hitAt) / e.swing, cast: (now - e.castAt) / 700, stunned: now < e.stunUntil,
         dying: !!e.dyingAt && now >= e.dyingAt,
         dancing: e.ability === 'dance' && now < e.abilityUntil, spinning: e.ability === 'key' && now < e.abilityUntil, resting: e.ability === 'heal' && now < e.abilityUntil,
       });
