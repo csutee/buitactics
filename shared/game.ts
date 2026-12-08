@@ -20,7 +20,7 @@ export type Ability = 'charm' | 'coin' | 'caps' | 'heal' | 'hades' | 'kick' | 'd
 export const UNITS: Record<string, UnitDef> = {
   soki: {
     name: 'Sóki Virág', cost: 1, hp: 550, ad: 45, speed: 0.7, range: 4, armor: 20, mana: 60, ability: 'charm', skill: 'Bűbáj', traits: ['debrecen', 'hazas'],
-    text: 'Bűbájt küld a legközelebbi ellenfélre, aki 1/2/3 másodpercre elkábul.',
+    text: 'Bűbájt küld a legközelebbi ellenfélre, aki {stun} másodpercre elkábul.',
   },
   thommas: {
     name: 'Thommas Soprano', cost: 1, hp: 700, ad: 55, speed: 0.65, range: 1, armor: 40, mana: 80, ability: 'coin', skill: 'Érmefeldobás', traits: ['seemta', 'scammer'],
@@ -28,43 +28,43 @@ export const UNITS: Record<string, UnitDef> = {
   },
   kartalib: {
     name: "Karta'lib", cost: 2, hp: 600, ad: 50, speed: 0.7, range: 4, armor: 25, mana: 60, ability: 'caps', skill: 'Sapkadobás', traits: ['koldus', 'discord'],
-    text: 'Sapkát dob a 3 legközelebbi ellenfélre, ami 4 mp alatt 170/255/430 sebzést okoz.',
+    text: 'Sapkát dob a 3 legközelebbi ellenfélre, ami 4 mp alatt {capDamage} sebzést okoz.',
   },
   szoboszlai: {
     name: 'Szoboszlai', cost: 2, hp: 550, ad: 50, speed: 0.75, range: 4, armor: 20, mana: 60, ability: 'kick', skill: 'Bombagól', traits: ['celeb', 'futballista', 'hazas'],
-    text: 'Megerősített lövés: 190/285/480 sebzés a célpontnak és a mellette állóknak.',
+    text: 'Megerősített lövés: {kickDamage} sebzés a célpontnak és a mellette állóknak.',
   },
   kevin: {
     name: 'Kevin', cost: 2, hp: 700, ad: 55, speed: 0.7, range: 1, armor: 35, mana: 80, ability: 'dance', skill: 'Tánc és ének', traits: ['rapsztar', 'celeb'],
-    text: 'Táncol és énekel: 1,5/1,75/2 mp-ig nem célozható, és visszatölti életereje 35/45/60%-át.',
+    text: 'Táncol és énekel: {danceMs} mp-ig nem célozható, és visszatölt {danceHeal} életerőt.',
   },
   csepszi: {
     name: 'Csepszi', cost: 3, hp: 1000, ad: 65, speed: 0.65, range: 1, armor: 50, mana: 70, ability: 'heal', skill: 'Pihenő', traits: ['maszo', 'a4', 'paksi', 'seemta'],
-    text: '2 mp alatt 330/520/950 életerőt gyógyul. Közben nem üt, de őt üthetik.',
+    text: '2 mp alatt {healAmount} életerőt gyógyul. Közben nem üt, de őt üthetik.',
   },
   desh: {
     name: 'DESH', cost: 3, hp: 900, ad: 0, speed: 0, range: 1, armor: 35, mana: 0, roams: true, skill: 'Kukatologatás', traits: ['rapsztar', 'celeb', 'suv'],
-    text: 'Folyamatosan járkál a zöld kukával. Akin átmegy, annak 30/46/105-öt sebez, és a 60%-át visszagyógyítja. Minél kevesebb az életereje, annál gyorsabb.',
+    text: 'Folyamatosan járkál a zöld kukával. Akin átmegy, annak {deshLeech} sebzést okoz, és a 60%-át visszagyógyítja. Minél kevesebb az életereje, annál gyorsabb.',
   },
   bui: {
     name: 'Bui', cost: 3, hp: 800, ad: 50, speed: 0.7, range: 3, armor: 30, mana: 70, ability: 'quiz', skill: 'Röpdolgozat', traits: ['debrecen', 'a4'],
-    text: 'Az angoltanár röpdolgozatot oszt ki a 4 legközelebbi ellenfélnek: 170/260/520 sebzés, és aki 50% életerő alá kerül, megbukik és 1,5 mp-re elkábul.',
+    text: 'Az angoltanár röpdolgozatot oszt ki a 4 legközelebbi ellenfélnek: {quizDamage} sebzés, és aki 50% életerő alá kerül, megbukik és 1,5 mp-re elkábul.',
   },
   borgi: {
     name: 'Borgi', cost: 4, hp: 1050, ad: 70, speed: 0.7, range: 1, armor: 45, mana: 80, ability: 'key', skill: 'Mitikus kulcs', traits: ['hazas', 'raidleader'],
-    text: '5 mp-ig maga körül pörgeti mitikus kulcsát: a körülötte állóknak összesen 360/540/1600 sebzést okoz. Közben nem üt.',
+    text: '5 mp-ig maga körül pörgeti mitikus kulcsát: a körülötte állóknak összesen {keyDamage} sebzést okoz. Közben nem üt.',
   },
   aszabo: {
     name: 'Aszabokristof', cost: 5, hp: 900, ad: 65, speed: 0.8, range: 4, armor: 40, mana: 50, ability: 'hades', skill: 'Hádész', traits: ['koldus', 'casino'],
-    text: 'Először megidézi Hádészt, a Shiba Inut, és +40/60/200% sebzést és képességerőt, valamint 300/500/1500 életerőt kap. Utána 220/330/1200 sebzésű lövedéket küld.',
+    text: 'Először megidézi Hádészt, a Shiba Inut, és {hadesBuff} sebzést és képességerőt, valamint {hadesHp} életerőt kap. Utána {boltDamage} sebzésű lövedéket küld.',
   },
   aqua: {
     name: 'Aqua', cost: 4, hp: 800, ad: 60, speed: 0.75, range: 4, armor: 30, mana: 70, ability: 'wave', skill: 'Hullám', traits: ['gorcs', 'gazdag'],
-    text: 'Hatalmas hullámot küld a célpontja felé: a sávjában mindenkinek 280/420/1100 sebzést okoz, 2 hexányit elsodorja és 1 mp-re elkábítja.',
+    text: 'Hatalmas hullámot küld a célpontja felé: a sávjában mindenkinek {waveDamage} sebzést okoz, 2 hexányit elsodorja és 1 mp-re elkábítja.',
   },
   gmar: {
     name: 'Gmar', cost: 5, hp: 1000, ad: 70, speed: 0.75, range: 3, armor: 45, mana: 80, ability: 'aim', skill: 'Aim Assist', traits: ['suv', 'gazdag'],
-    text: 'Bekapcsolja a kontrolleren az aim assistet: célkeresztet rak az 5 legközelebbi ellenfélre, aztán sorban végiglő rajtuk, mindegyiknek 300/450/1600 sebzéssel.',
+    text: 'Bekapcsolja a kontrolleren az aim assistet: célkeresztet rak az 5 legközelebbi ellenfélre, aztán sorban végiglő rajtuk, mindegyiknek {aimDamage} sebzéssel.',
   },
   hades: { name: 'Hádész', cost: 0, hp: 650, ad: 60, speed: 0.9, range: 1, armor: 30, mana: 0 },
   creep: { name: 'Pince Patkány', cost: 0, hp: 250, ad: 20, speed: 0.6, range: 1, armor: 10, mana: 0 },
@@ -191,6 +191,40 @@ export const SKILL = {
   aimDamage: [0, 300, 450, 1600], aimTargets: 5, aimMarkMs: 1200, aimGapMs: 350, aimFlyMs: 150,
   hadesBuff: [0, 0.4, 0.6, 2], hadesHp: [0, 300, 500, 1500], boltDamage: [0, 220, 330, 1200],
 };
+/**
+ * A képességleírások {kulcs} helyőrzői: csillagszintenkénti értékek, és hogy mi szerint skálázódnak.
+ * ap: képességerővel szorzódik (alapból 100%), hp: a max. életerő százaléka, star: csak a csillagszinttől függ.
+ * Az értékek ugyanazok, amikkel a harc számol (SKILL), így a leírás nem csúszhat el tőlük.
+ */
+export type Scale = 'ap' | 'hp' | 'star';
+export const ABILITY_VALUES: Record<string, { vals: number[]; by: Scale; pct?: boolean; plus?: boolean }> = {
+  stun: { vals: [0, 1, 2, 3], by: 'star' },
+  capDamage: { vals: SKILL.capDamage, by: 'ap' },
+  kickDamage: { vals: SKILL.kickDamage, by: 'ap' },
+  danceMs: { vals: SKILL.danceMs.map((x) => x / 1000), by: 'star' },
+  danceHeal: { vals: SKILL.danceHeal.map((x) => x * 100), by: 'hp', pct: true },
+  healAmount: { vals: SKILL.healAmount, by: 'ap' },
+  deshLeech: { vals: SKILL.deshLeech, by: 'ap' },
+  quizDamage: { vals: SKILL.quizDamage, by: 'ap' },
+  keyDamage: { vals: SKILL.keyDamage, by: 'ap' },
+  hadesBuff: { vals: SKILL.hadesBuff.map((x) => x * 100), by: 'star', pct: true, plus: true },
+  hadesHp: { vals: SKILL.hadesHp, by: 'star', plus: true },
+  boltDamage: { vals: SKILL.boltDamage, by: 'ap' },
+  waveDamage: { vals: SKILL.waveDamage, by: 'ap' },
+  aimDamage: { vals: SKILL.aimDamage, by: 'ap' },
+};
+export const SCALE_LABEL: Record<Scale, string> = { ap: '🪄 100% képességerő', hp: '❤️ max. életerő', star: '⭐ csillagszint' };
+export type AbilityPart = string | { vals: number[]; by: Scale; pct?: boolean; plus?: boolean };
+/** A leírás szövegrészekre és értékekre bontva (a kliens kiemeli az aktuális csillagszintet). */
+export function abilityParts(text: string): AbilityPart[] {
+  return text.split(/(\{\w+\})/).filter(Boolean).map((p) => (/^\{\w+\}$/.test(p) ? ABILITY_VALUES[p.slice(1, -1)] : p));
+}
+/** Egy érték csillagszintenként, pl. "+40/60/200%". */
+export const formatValues = (v: { vals: number[]; pct?: boolean; plus?: boolean }) =>
+  `${v.plus ? '+' : ''}${v.vals.slice(1).map((x) => String(x).replace('.', ',')).join('/')}${v.pct ? '%' : ''}`;
+/** Sima szöveg (pl. a böngésző title-jéhez). */
+export const abilityPlain = (text: string) =>
+  abilityParts(text).map((p) => (typeof p === 'string' ? p : `${formatValues(p)} (${SCALE_LABEL[p.by].replace(/^\S+ /u, '')})`)).join('');
 export const STAR_HP = [0, 1, 1.8, 3.24];
 export const STAR_AD = [0, 1, 1.5, 2.25];
 export const STUN_MS = [0, 1000, 2000, 3000];

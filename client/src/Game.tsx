@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
-  AUGMENTS, COMPONENTS, ITEMS, MAX_LEVEL, combine, MOBS, ODDS, SHOP_UNITS, TRAITS, activeTraits, STAR_AD, STAR_HP, UNITS, XP_NEED, interest, roundKind, roundsIn, sellValue, streakGold,
+  AUGMENTS, COMPONENTS, ITEMS, SCALE_LABEL, abilityParts, abilityPlain, MAX_LEVEL, combine, MOBS, ODDS, SHOP_UNITS, TRAITS, activeTraits, STAR_AD, STAR_HP, UNITS, XP_NEED, interest, roundKind, roundsIn, sellValue, streakGold,
   type GameAction, type GameView, type Unit,
 } from '../../shared/game.ts';
 import { Arena } from './Arena.ts';
@@ -44,6 +44,24 @@ function traitLevel(id: string, tier: number) {
 
 type Tip = { title: ReactNode; body: ReactNode; x: number; y: number; left: number };
 type ShowTip = (tip: Omit<Tip, 'x' | 'y' | 'left'> | null) => (e: ReactPointerEvent) => void;
+
+/** Képességleírás TFT módra: csillagszintenkénti értékek (az aktuális kiemelve) és a skálázás forrása. */
+function AbilityText({ text, star }: { text: string; star?: number }) {
+  return (
+    <>
+      {abilityParts(text).map((p, i) => {
+        if (typeof p === 'string') return <span key={i}>{p}</span>;
+        return (
+          <span key={i} className={`scale s-${p.by}`} title={SCALE_LABEL[p.by]}>
+            {p.plus ? '+' : ''}
+            {p.vals.slice(1).map((x, j) => <span key={j}>{j ? '/' : ''}<b className={star === j + 1 ? 'on' : ''}>{String(x).replace('.', ',')}</b></span>)}
+            {p.pct ? '%' : ''} <small>({SCALE_LABEL[p.by]})</small>
+          </span>
+        );
+      })}
+    </>
+  );
+}
 
 /** A jelleg leírása, fokozatai (az elért kiemelve) és a hősei, mint a TFT-ben. */
 function traitTip(id: string, count: number, tier: number, have: Set<string>) {
@@ -394,7 +412,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                 <div className="bar hp"><i style={{ width: `${(100 * hp) / maxHp}%` }} /><span>{hp} / {maxHp}</span></div>
                 <div className="bar mana"><i style={{ width: `${info.mana ? (100 * mana) / info.mana : 0}%` }} /><span>{info.mana ? `${mana} / ${info.mana}` : 'Nincs mana'}</span></div>
                 <div className="row">
-                  <div className="skill" {...hint(<>✦ {info.skill ?? 'Alaptámadás'}</>, <p>{info.text ?? 'Nincs képessége, csak alaptámadással harcol.'}</p>)}><span>✦</span><small>{info.skill ?? 'Alaptámadás'}</small></div>
+                  <div className="skill" {...hint(<>✦ {info.skill ?? 'Alaptámadás'}</>, <p>{info.text ? <AbilityText text={info.text} star={selected.star} /> : 'Nincs képessége, csak alaptámadással harcol.'}</p>)}><span>✦</span><small>{info.skill ?? 'Alaptámadás'}</small></div>
                   <div className="fact" {...hint(info.range > 1 ? 'Hátsó sor' : 'Első sor', <p>{info.range > 1 ? 'Távolsági egység: a hátsó sorokba érdemes tenni.' : 'Közelharcos: az első sorokba érdemes tenni.'}</p>)}><b>{info.range > 1 ? '◎' : '⬢'}</b><small>{info.range > 1 ? 'Hátsó sor' : 'Első sor'}</small></div>
                   <div className="fact" {...hint('Hatótáv', <p>{info.range} hexányi távolságból támad.</p>)}><b>➶</b><small>{info.range} hexa</small></div>
                 </div>
@@ -404,7 +422,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                     return it ? <span key={i} className={`tile t-${it}`} {...hint(<>{ITEMS[it].icon} {ITEMS[it].name}</>, <p>{ITEMS[it].text}</p>)}>{ITEMS[it].icon}</span> : <span key={i} />;
                   })}
                 </div>
-                {info.text && <p className="desc"><b>{info.skill}:</b> {info.text}</p>}
+                {info.text && <p className="desc"><b>{info.skill}:</b> <AbilityText text={info.text} star={selected.star} /></p>}
                 <div className="stats">
                   <span {...hint('Sebzés', <p>Egy alaptámadás sebzése.</p>)}>🗡️<b>{Math.round(info.ad * STAR_AD[selected.star])}</b></span>
                   <span {...hint('Támadási sebesség', <p>Támadások másodpercenként.</p>)}>🏹<b>{info.roams ? '–' : info.speed}</b></span>
@@ -433,7 +451,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
               </div>
               <div className="shopbar picker">
                 {dragged ? <div className="sell">Eltávolítás</div> : roster.map((d) => (
-                  <button key={d} className={`card c${UNITS[d].cost || 1}${UNITS[d].cost ? '' : ' mob'}`} disabled={!planning} title={UNITS[d].text ?? UNITS[d].name}
+                  <button key={d} className={`card c${UNITS[d].cost || 1}${UNITS[d].cost ? '' : ' mob'}`} disabled={!planning} title={UNITS[d].text ? abilityPlain(UNITS[d].text) : UNITS[d].name}
                     onClick={() => act({ type: 'spawn', def: d, star: spawn.star, enemy: spawn.enemy })}>
                     {faces[d] && <img src={faces[d]} alt="" draggable={false} />}
                     {traitIcons(d) && <i className="ctraits" title={(UNITS[d].traits ?? []).map((t) => TRAITS[t].name).join(', ')}>{traitIcons(d)}</i>}
