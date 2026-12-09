@@ -74,10 +74,12 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           scp deploy/docker-compose.yml deploy/Caddyfile "$TARGET:buitactics/"
+          # A Caddy a megváltozott Caddyfile-t magától nem olvassa újra, ezért a végén újratöltjük.
           # A token a standard bemeneten megy át, így nem látszik a VPS folyamatlistájában
           printf '%s' "$TOKEN" | ssh "$TARGET" "cd buitactics \
             && docker login ghcr.io -u '$ACTOR' --password-stdin \
             && docker compose pull \
             && docker compose up -d --remove-orphans \
+            && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile \
             && docker logout ghcr.io \
             && docker image prune -f"
