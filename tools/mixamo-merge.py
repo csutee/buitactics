@@ -9,7 +9,7 @@ vesszük át (lehet „With Skin” vagy „Without Skin” is). A nevek: idle, 
 a játék ezekből választ (client/src/models.ts).
 
 Opcionálisan:
-  texture=<fájl.fbx>  ha az animációs FBX-ek textúra nélkül készültek: ebből a (textúrás, azonos hálójú) fájlból
+  texture=<fájl.fbx|glb>  ha az animációs FBX-ek textúra nélkül készültek: ebből a (textúrás, azonos hálójú) fájlból
                       vesszük át az anyagot. A játék csak a színtextúrát használja, a normal mapet elhagyjuk.
   faces=<szám>        a háló lapjainak számát nagyjából erre csökkentjük (a generált modellek túl részletesek a böngészőnek).
   size=<pixel>        a textúrák legnagyobb mérete (alapból 1024).
@@ -63,7 +63,10 @@ meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.find_armature() 
 
 if texture:
     before = set(bpy.data.objects)
-    bpy.ops.import_scene.fbx(filepath=texture)
+    if texture.lower().endswith(('.glb', '.gltf')):
+        bpy.ops.import_scene.gltf(filepath=texture)
+    else:
+        bpy.ops.import_scene.fbx(filepath=texture)
     new = [o for o in bpy.data.objects if o not in before]
     src = next(o for o in new if o.type == 'MESH')
     mats = [s.material for s in src.material_slots]
