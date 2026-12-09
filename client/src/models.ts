@@ -13,6 +13,9 @@ const files = import.meta.glob('./models/*.glb', { query: '?url', import: 'defau
 const HEIGHT = 2.05;
 /** Modellenkénti forgatás (radián), ha a generált modell nem szemből néz. */
 const TURN: Record<string, number> = {};
+/** Modellenként egy klipből csak ez a szakasz (másodperc) játszódik a támadás idejében: pl. a Mixamo
+ *  "Punching Bag" sokáig készülődik és többször üt, ebből egyetlen ütés kell. */
+const SPAN: Record<string, Partial<Record<string, [number, number]>>> = { borgi: { attack: [1.0, 1.75] } };
 
 type Source = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; skinned: boolean };
 const sources = new Map<string, Source>();
@@ -110,7 +113,7 @@ export const hasDeath = (kind: string) => sources.get(kind)?.clips.some((c) => C
 export const hasModel = (kind: string) => sources.has(kind);
 
 export type ClipName = keyof typeof CLIPS;
-export type Anim = { mixer: THREE.AnimationMixer; actions: Partial<Record<ClipName, THREE.AnimationAction>>; current: ClipName | null; last: number };
+export type Anim = { mixer: THREE.AnimationMixer; actions: Partial<Record<ClipName, THREE.AnimationAction>>; current: ClipName | null; last: number; spans: Partial<Record<string, [number, number]>> };
 
 /** A modell egy példánya, vagy null, ha ehhez a hőshöz nincs (még) modell. */
 export function buildModel(kind: string): { root: THREE.Group; anim: Anim | null } | null {
@@ -127,7 +130,7 @@ export function buildModel(kind: string): { root: THREE.Group; anim: Anim | null
     if (name === 'death') { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
     actions[name] = action;
   }
-  return { root, anim: { mixer, actions, current: null, last: 0 } };
+  return { root, anim: { mixer, actions, current: null, last: 0, spans: SPAN[kind] ?? {} } };
 }
 
 /** Animált modellnél a játék állapotából választott animáció, lágy átmenettel. */
@@ -145,7 +148,10 @@ export function playModel(anim: Anim, ms: number, want: ClipName, progress?: num
   const act = name ? anim.actions[name] : undefined;
   if (act) {
     act.timeScale = progress === undefined ? 1 : 0;
-    if (progress !== undefined) act.time = Math.min(0.999, Math.max(0, progress)) * act.getClip().duration;
+    if (progress !== undefined) {
+      const [a, b] = anim.spans[name!] ?? [0, act.getClip().duration];
+      act.time = a + Math.min(0.999, Math.max(0, progress)) * (b - a);
+    }
   }
   anim.mixer.update(dt);
 }
