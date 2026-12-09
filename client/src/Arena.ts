@@ -140,7 +140,7 @@ const release = (def: string) => (swingMs(def) > SWING_MS ? 0.45 : 0.3);
 const SHOT_MS = 380;
 const DEATH_DELAY = 250;
 const FALL_MS = 700;
-const DEATH_ANIM_MS = 2200;
+const DEATH_ANIM_MS = 1500;
 /** Tervezéskor a teljes életerő: alapérték csillag szerint, plusz a tárgyakból. A jellegek csak harcban számítanak. */
 function fullHp(u: Unit) {
   const add = (k: 'hp' | 'hpPct') => u.items.reduce((n, it) => n + (ITEMS[it]?.[k] ?? 0), 0);
@@ -920,6 +920,15 @@ export class Arena {
     }
   }
 
+  /** A harc végén a győztes csapat életben maradt egységei táncolnak, mint a TFT-ben. */
+  private celebrates(e: Entity, now: number) {
+    const b = this.battle;
+    if (!b || b.winner === null || now < b.startAt + b.duration || e.dyingAt || e.hp <= 0) return false;
+    const prefix = `b${b.id}-`;
+    if (!e.key.startsWith(prefix)) return false;
+    return b.fighters[Number(e.key.slice(prefix.length))]?.side === b.winner;
+  }
+
   private frame() {
     const now = this.now();
     const dt = Math.min(0.1, (now - (this.lastFrame || now)) / 1000);
@@ -998,8 +1007,8 @@ export class Arena {
       animateFigure(e.group, now % 1e7, {
         moving: !e.slide && e.moveMs > 1 && now - e.moveAt < e.moveMs + 60,
         attack: (now - e.hitAt) / e.swing, cast: (now - e.castAt) / 700, stunned: now < e.stunUntil,
-        dying: !!e.dyingAt && now >= e.dyingAt,
-        dancing: e.ability === 'dance' && now < e.abilityUntil, spinning: e.ability === 'key' && now < e.abilityUntil, resting: e.ability === 'heal' && now < e.abilityUntil,
+        dying: !!e.dyingAt && now >= e.dyingAt, dyingP: e.dyingAt ? (now - e.dyingAt) / DEATH_ANIM_MS : undefined,
+        dancing: (e.ability === 'dance' && now < e.abilityUntil) || this.celebrates(e, now), spinning: e.ability === 'key' && now < e.abilityUntil, resting: e.ability === 'heal' && now < e.abilityUntil,
       });
       v.copy(e.group.position).setY(e.group.position.y + 2.6 * e.group.scale.y * (e.key.startsWith('p') ? 0.55 : 1)).project(this.camera);
       e.tag.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;

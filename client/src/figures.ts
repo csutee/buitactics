@@ -192,17 +192,20 @@ export function makeFigure(kind: string, star = 1) {
   return g;
 }
 
-export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ attack: number; cast: number; stunned: boolean; dancing?: boolean; resting?: boolean; spinning?: boolean; dying?: boolean };
+export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ attack: number; cast: number; stunned: boolean; dancing?: boolean; resting?: boolean; spinning?: boolean; dying?: boolean; /** A halál hányadánál tart (0–1); a modell halálanimációja ehhez igazodik. */ dyingP?: number };
 
 /** Állás, séta, támadás, képesség és kábultság a testrészek forgatásával. */
-export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting, spinning, dying }: Pose) {
+export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting, spinning, dying, dyingP }: Pose) {
   const { rig, kind, phase, anim } = g.userData as { rig: Partial<Record<PartName, THREE.Group>>; kind: string; phase: number; anim: Anim | null };
   // Animált modell: a saját animációi közül választunk
   if (anim) {
     // Távolsági hős (pl. varázsló) sima támadása is varázslás, nem ütés
     const ranged = (UNITS[kind]?.range ?? 1) > 1;
     const want = dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? 'cast' : attack > 0 && attack < 1 ? (ranged ? 'cast' : 'attack') : moving ? 'run' : 'idle';
-    playModel(anim, ms, want, want === 'attack' || (want === 'cast' && !(cast > 0 && cast < 1)) ? attack : undefined);
+    // A halálklip végén hosszan fekszik: a mozdulat 85%-át sűrítjük a halál idejébe
+    const progress = want === 'death' && dyingP !== undefined ? Math.min(1, dyingP) * 0.85
+      : want === 'attack' || (want === 'cast' && !(cast > 0 && cast < 1)) ? attack : undefined;
+    playModel(anim, ms, want, progress);
     return;
   }
   const t = ms / 1000 + phase;
