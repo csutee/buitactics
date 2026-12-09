@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { LEGEND_BUILDERS, LEGEND_COLORS } from './legends.ts';
 import { UNITS } from '../../shared/game.ts';
-import { buildModel, buildProp, hasModel, playModel, type Anim } from './models.ts';
+import { buildModel, buildProp, hasModel, playModel, type Anim, type ClipName } from './models.ts';
 import { aqua, aszabo, ball, borgi, bui, car, controller, csepszi, desh, gmar, hades, kartalib, kevin, key, szoboszlai, thommas } from './heroes.ts';
 import { Sculptor, box, cyl, face, lathe, sphere, torus, tube, type Model, type PartName } from './sculpt.ts';
 /** Desh kukája ennyivel áll előtte (a figura saját egységében). */
 const BIN_Z = 0.75;
 /** Gmar képességénél ennyi idő alatt ül le, utána kontrollerrel játszik. */
 const SIT_MS = 500;
+/** Gmar a harc elején ennyi idő alatt veszi elő a fegyverét. */
+const DRAW_MS = 900;
 
 // Figurák összerakása és mozgatása. Saját GLB modellnél a makeFigure adott ágát kell lecserélni.
 
@@ -212,20 +214,25 @@ export function makeFigure(kind: string, star = 1) {
   return g;
 }
 
-export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ attack: number; cast: number; stunned: boolean; dancing?: boolean; resting?: boolean; spinning?: boolean; dying?: boolean; /** Gmar képessége óta eltelt idő (ms), amíg tart. */ gaming?: number; /** A halál hányadánál tart (0–1); a modell halálanimációja ehhez igazodik. */ dyingP?: number };
+export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ attack: number; cast: number; stunned: boolean; dancing?: boolean; resting?: boolean; spinning?: boolean; dying?: boolean; /** Gmar képessége óta eltelt idő (ms), amíg tart. */ gaming?: number; /** Harcban az indulása óta eltelt idő (ms); harcon kívül nincs. */ armed?: number; /** A halál hányadánál tart (0–1); a modell halálanimációja ehhez igazodik. */ dyingP?: number };
 
 /** Állás, séta, támadás, képesség és kábultság a testrészek forgatásával. */
-export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting, spinning, dying, dyingP, gaming }: Pose) {
+export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting, spinning, dying, dyingP, gaming, armed }: Pose) {
   const { rig, kind, phase, anim } = g.userData as { rig: Partial<Record<PartName, THREE.Group>>; kind: string; phase: number; anim: Anim | null };
   // Animált modell: a saját animációi közül választunk
   if (anim) {
     // Távolsági hős (pl. varázsló) sima támadása is varázslás, nem ütés
     const ranged = (UNITS[kind]?.range ?? 1) > 1;
     const sitting = gaming !== undefined && !!anim.actions.game && !dying && !stunned;
-    const want = sitting ? (gaming! < SIT_MS && anim.actions.sit ? 'sit' : 'game') : dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? (anim.actions.spell ? 'spell' : 'cast') : attack > 0 && attack < 1 ? (ranged ? 'cast' : 'attack') : moving ? 'run' : 'idle';
+    // Gmar harcon kívül telefonál, a harc elején előveszi a fegyverét
+    const phone = kind === 'gmar' && !!anim.actions.dance;
+    let want: ClipName = sitting ? (gaming! < SIT_MS && anim.actions.sit ? 'sit' : 'game') : dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? (anim.actions.spell ? 'spell' : 'cast') : attack > 0 && attack < 1 ? (ranged ? 'cast' : 'attack') : moving ? 'run' : 'idle';
     // A halálklip végén hosszan fekszik: a mozdulat 85%-át sűrítjük a halál idejébe
     // A képesség (spell) mozdulata a varázslás rövid idejébe sűrítve, szinte azonnal lefut
-    const progress = want === 'sit' ? gaming! / SIT_MS : want === 'spell' ? cast : want === 'death' && dyingP !== undefined ? Math.min(1, dyingP) * 0.85
+    const drawing = phone && armed !== undefined && armed < DRAW_MS && (want === 'idle' || want === 'run');
+    if (phone && armed === undefined && (want === 'idle' || want === 'run')) want = 'dance';
+    if (drawing) want = 'cast';
+    const progress = drawing ? armed! / DRAW_MS : want === 'sit' ? gaming! / SIT_MS : want === 'spell' ? cast : want === 'death' && dyingP !== undefined ? Math.min(1, dyingP) * 0.85
       : want === 'attack' || (want === 'cast' && !(cast > 0 && cast < 1)) ? attack : undefined;
     playModel(anim, ms, want, progress);
     const pad = g.getObjectByName('pad');

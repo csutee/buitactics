@@ -1014,6 +1014,7 @@ export class Arena {
         attack: (now - e.hitAt) / e.swing, cast: (now - e.castAt) / 700, stunned: now < e.stunUntil,
         dying: !!e.dyingAt && now >= e.dyingAt, dyingP: e.dyingAt ? (now - e.dyingAt) / DEATH_ANIM_MS : undefined,
         dancing: (e.ability === 'dance' && now < e.abilityUntil) || this.celebrates(e, now), spinning: e.ability === 'key' && now < e.abilityUntil, resting: e.ability === 'heal' && now < e.abilityUntil,
+        armed: b && e.key.startsWith('b') ? now - b.startAt : undefined,
         gaming: e.ability === 'aim' && now < e.abilityUntil && !e.dyingAt ? now - e.castAt : undefined,
       });
       v.copy(e.group.position).setY(e.group.position.y + 2.6 * e.group.scale.y * (e.key.startsWith('p') ? 0.55 : 1)).project(this.camera);
