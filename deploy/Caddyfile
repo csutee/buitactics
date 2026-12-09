@@ -1,5 +1,20 @@
 # A Caddy magától kér és megújít HTTPS-tanúsítványt a Let's Encrypttől, és a WebSocketet is továbbítja.
 {$DOMAIN} {
 	encode zstd gzip
-	reverse_proxy app:3001
+	# Hozzáférési napló: minden kérés olvasható sorként a Caddy kimenetére (a sütiket a Caddy kitakarja).
+	# Böngészőből a /logs/ alatt nézhető és kereshető (Dozzle).
+	log {
+		output stdout
+		format console
+	}
+	# Naplónéző jelszóval; a jelszó hash-e a .env fájlban (lásd deploy/README.md)
+	handle /logs* {
+		basic_auth {
+			{$LOGS_USER} {$LOGS_HASH}
+		}
+		reverse_proxy dozzle:8080
+	}
+	handle {
+		reverse_proxy app:3001
+	}
 }

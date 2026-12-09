@@ -50,6 +50,22 @@ mkdir -p ~/buitactics
 echo "DOMAIN=jatek.example.hu" > ~/buitactics/.env
 ```
 
+### Naplónéző jelszava
+
+A HTTP-forgalom és a szerver naplója böngészőből nézhető és kereshető a `https://<domain>/logs/` címen (Dozzle).
+Jelszóval védett; a jelszó csak hash-ként kerül a szerverre. A VPS-en:
+
+```sh
+docker run --rm caddy:2-alpine caddy hash-password --plaintext 'választott-jelszó'
+# a kiírt hash egyszeres idézőjelek közé kerül (a $ jelek miatt):
+echo "LOGS_USER=admin" >> ~/buitactics/.env
+echo "LOGS_HASH='<a kiírt hash>'" >> ~/buitactics/.env
+```
+
+Enélkül a kitelepítés hibával leáll (a futó oldal érintetlen marad).
+A napló konténerenként legfeljebb 100 MB, utána a legrégebbi rész törlődik. A Caddy a sütiket és az
+Authorization fejlécet kitakarja, de az IP-címek benne vannak.
+
 ## 5. GitHub titkok
 
 A GitHubon: **Settings → Environments → New environment**, a neve legyen `production`.

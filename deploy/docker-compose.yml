@@ -1,9 +1,17 @@
 # Éles futtatás a VPS-en: a játék és előtte a Caddy (automatikus HTTPS).
 # A VPS-en a ~/buitactics mappában fut; a .env fájlban kell megadni a DOMAIN-t.
+# Minden konténer naplója legfeljebb 5×20 MB, utána a legrégebbi törlődik (ennyi böngészhető a Dozzle-ben).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
 services:
   app:
     image: ghcr.io/csutee/buitactics:latest
     restart: unless-stopped
+    logging: *logging
     environment:
       COOKIE_SECURE: "1"
       # A valódi kliens-IP a Caddytől jön (X-Forwarded-For); a 3001-es port kívülről nem érhető el
@@ -17,6 +25,7 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *logging
     depends_on:
       - app
     ports:
@@ -25,10 +34,26 @@ services:
       - "443:443/udp"
     environment:
       DOMAIN: ${DOMAIN:?Add meg a DOMAIN-t a .env fájlban}
+      LOGS_USER: ${LOGS_USER:?Add meg a naplónéző felhasználónevét (LOGS_USER) a .env fájlban}
+      LOGS_HASH: ${LOGS_HASH:?Add meg a naplónéző jelszavának hash-ét (LOGS_HASH) a .env fájlban}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+
+  # Böngészős naplónéző (https://<domain>/logs/): élő követés, keresés, szűrés konténerenként.
+  # Kívülről csak a Caddyn át, jelszóval érhető el; a Docker-socketet csak olvassa.
+  dozzle:
+    image: amir20/dozzle:latest
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      DOZZLE_BASE: /logs
+      DOZZLE_NO_ANALYTICS: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    expose:
+      - "8080"
 
 volumes:
   buitactics-data:
