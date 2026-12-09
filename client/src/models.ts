@@ -53,7 +53,7 @@ function toon(scene: THREE.Object3D, skinned: boolean) {
   for (const [mesh, line] of outlines) mesh.add(line);
 }
 
-const CLIPS = { idle: /idle|stand/i, run: /run|walk/i, attack: /attack|punch|slash|hit/i, cast: /cast|spell|throw/i, stun: /stun|dizzy/i, death: /death|dying|die/i, dance: /dance/i };
+const CLIPS = { idle: /idle|stand/i, run: /run|walk/i, attack: /attack|punch|slash|hit/i, cast: /cast|throw/i, spell: /spell|heal/i, stun: /stun|dizzy/i, death: /death|dying|die/i, dance: /dance/i };
 
 async function load(kind: string, url: string) {
   const gltf = await new GLTFLoader().loadAsync(url);

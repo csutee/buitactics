@@ -16,6 +16,8 @@ Opcionálisan:
   bake=1              a csökkentett háló új textúra-elrendezést kap, és a színt az eredeti hálóról sütjük rá.
                       A generált modellek textúrája sok apró darabból áll: e nélkül a csökkentés a darabok
                       határán összekeveri a színeket (pöttyös lesz). Pár percig tart (Cycles).
+  ray=<arány>         átsütéskor a sugár hossza a modell méretéhez képest (alapból 0.02). Kevés lapnál nagyobb kell,
+                      sok lapnál kisebb (pl. 0.004), különben a szomszédos felületek színe átszivárog.
 """
 import sys
 import bpy
@@ -27,6 +29,7 @@ texture = pairs.pop('texture', None)
 faces = int(pairs.pop('faces', 0))
 size = int(pairs.pop('size', 1024))
 bake = pairs.pop('bake', '0') == '1'
+ray = float(pairs.pop('ray', '0.02'))
 if 'idle' not in pairs:
     sys.exit('Az idle=<fájl.fbx> kötelező: ebből jön a modell.')
 
@@ -137,7 +140,7 @@ for lo, hi in highs.items():
     scene.render.bake.use_pass_indirect = False
     scene.render.bake.use_pass_color = True
     scene.render.bake.margin = 6
-    d = max(lo.dimensions) * 0.02
+    d = max(lo.dimensions) * ray
     scene.render.bake.cage_extrusion = d
     scene.render.bake.max_ray_distance = d * 2
     hi.select_set(True)

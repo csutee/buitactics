@@ -3,7 +3,7 @@ import {
   AUGMENTS, BENCH, HEX, ITEMS, LOOT, SKILL, STAR_HP, UNITS, WALK_MS, cellXZ, interest,
   type Battle, type Orb, type BattleEvent, type CarouselView, type GameView, type PlayerView, type Unit,
 } from '../../shared/game.ts';
-import { animateFigure, dispose, makeFigure } from './figures.ts';
+import { animateFigure, dispose, handPosition, makeFigure } from './figures.ts';
 import { THEMES, buildScenery } from './scenery.ts';
 import { hasDeath, hasModel, spanOf } from './models.ts';
 import type { ArenaId } from '../../shared/cosmetics.ts';
@@ -36,7 +36,7 @@ type Spin = { mesh: THREE.Object3D; owner: Entity; at: number; ms: number };
 type Mark = { mesh: THREE.Object3D; owner: Entity; at: number; until: number };
 type Wave = { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; from: THREE.Vector3; dir: THREE.Vector3; at: number; ms: number; length: number };
 type Car = { mesh: THREE.Object3D; points: THREE.Vector3[]; at: number; step: number };
-type Shot = { mesh: THREE.Object3D; from: Entity; to: Entity; at: number; ms: number };
+type Shot = { mesh: THREE.Object3D; from: Entity; to: Entity; at: number; ms: number; start?: THREE.Vector3 };
 /** Zsákmányorb a táblán; picked: a felvétel effektjei már elindultak. */
 type OrbMesh = { orb: Orb; mesh: THREE.Group; spin: THREE.Object3D; picked: boolean };
 /** Rajzolt textúrák és a rájuk épülő sprite-anyagok, egyszer elkészítve; a dispose nem bántja őket. */
@@ -1036,8 +1036,14 @@ export class Arena {
         dispose(s.mesh);
         return false;
       }
-      s.mesh.position.lerpVectors(s.from.group.position, s.to.group.position, Math.max(0, p));
-      s.mesh.position.y = s.from === s.to ? 2 + Math.sin(p * Math.PI) * 1.6 : 1.1;
+      s.mesh.visible = p >= 0;
+      // Animált modellnél a lövedék a dobó kézből indul (az indulás pillanatában mért helyről)
+      if (p >= 0 && s.from !== s.to && !s.start) s.start = handPosition(s.from.group) ?? undefined;
+      if (s.start) s.mesh.position.lerpVectors(s.start, s.to.group.position.clone().setY(1.1), p);
+      else {
+        s.mesh.position.lerpVectors(s.from.group.position, s.to.group.position, Math.max(0, p));
+        s.mesh.position.y = s.from === s.to ? 2 + Math.sin(p * Math.PI) * 1.6 : 1.1;
+      }
       if (s.from === s.to) s.mesh.rotation.x = p * 25;
       else if (s.mesh instanceof THREE.Group) s.mesh.rotation.set(p * 9, p * 6, 0);
       return true;

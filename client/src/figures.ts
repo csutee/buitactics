@@ -201,9 +201,10 @@ export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast
   if (anim) {
     // Távolsági hős (pl. varázsló) sima támadása is varázslás, nem ütés
     const ranged = (UNITS[kind]?.range ?? 1) > 1;
-    const want = dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? 'cast' : attack > 0 && attack < 1 ? (ranged ? 'cast' : 'attack') : moving ? 'run' : 'idle';
+    const want = dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? (anim.actions.spell ? 'spell' : 'cast') : attack > 0 && attack < 1 ? (ranged ? 'cast' : 'attack') : moving ? 'run' : 'idle';
     // A halálklip végén hosszan fekszik: a mozdulat 85%-át sűrítjük a halál idejébe
-    const progress = want === 'death' && dyingP !== undefined ? Math.min(1, dyingP) * 0.85
+    // A képesség (spell) mozdulata a varázslás rövid idejébe sűrítve, szinte azonnal lefut
+    const progress = want === 'spell' ? cast : want === 'death' && dyingP !== undefined ? Math.min(1, dyingP) * 0.85
       : want === 'attack' || (want === 'cast' && !(cast > 0 && cast < 1)) ? attack : undefined;
     playModel(anim, ms, want, progress);
     return;
@@ -275,4 +276,17 @@ export function dispose(root: THREE.Object3D) {
     m.map?.dispose();
     m.dispose();
   });
+}
+
+/** Animált modell jobb kezének helye a világban (a lövedékek innen indulnak); csontváz nélkül null. */
+export function handPosition(g: THREE.Object3D): THREE.Vector3 | null {
+  let hand = g.userData.hand as THREE.Object3D | null | undefined;
+  if (hand === undefined) {
+    hand = null;
+    g.traverse((o) => { if (!hand && /RightHand$/i.test(o.name)) hand = o; });
+    g.userData.hand = hand;
+  }
+  if (!hand) return null;
+  g.updateMatrixWorld(true);
+  return hand.getWorldPosition(new THREE.Vector3());
 }
