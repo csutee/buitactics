@@ -239,7 +239,7 @@ export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast
     const drawing = phone && armed !== undefined && armed < DRAW_MS && (want === 'idle' || want === 'run');
     if (phone && armed === undefined && (want === 'idle' || want === 'run')) want = 'dance';
     if (drawing) want = 'cast';
-    const progress = drawing ? armed! / DRAW_MS : want === 'sit' ? gaming! / SIT_MS : want === 'spell' ? cast : want === 'death' && dyingP !== undefined ? Math.min(1, dyingP) * 0.85
+    const progress = want === 'idle' && anim.spans.idle ? 0 : drawing ? armed! / DRAW_MS : want === 'sit' ? gaming! / SIT_MS : want === 'spell' ? cast : want === 'death' && dyingP !== undefined ? Math.min(1, dyingP) * 0.85
       : want === 'attack' || (want === 'cast' && !(cast > 0 && cast < 1)) ? attack : undefined;
     playModel(anim, ms, want, progress);
     const pad = g.getObjectByName('pad');

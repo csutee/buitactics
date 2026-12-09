@@ -51,6 +51,8 @@ const SPAN: Record<string, Partial<Record<string, [number, number, number]>>> = 
   borgi: { attack: [1.0, 2.35, 0.33] },
   // Gmar a Sitting klipből csak a leülést játssza le (az elején és a végén mozdulatlan)
   gmar: { sit: [1.55, 2.75, 0] },
+  // Aquának nincs saját álló animációja: a dobás első pillanata a mozdulatlan álló póz
+  aqua: { idle: [0, 0.001, 0] },
 };
 /** A klip lejátszott szakaszának hossza (mp) és a becsapódás hányada, ha a modellnél meg van adva. */
 export function spanOf(kind: string, clip: string) {
