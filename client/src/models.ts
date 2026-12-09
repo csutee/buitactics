@@ -13,6 +13,8 @@ const files = import.meta.glob('./models/*.glb', { query: '?url', import: 'defau
 const HEIGHT = 2.05;
 /** Modellenkénti forgatás (radián), ha a generált modell nem szemből néz. */
 const TURN: Record<string, number> = {};
+/** Modellenkénti méretszorzó: a magasságot az álló pózból mérjük, ami egy guggolós állásnál (Bui: Ninja Idle) túl kicsinek tűnik. */
+const SCALE: Record<string, number> = { bui: 0.85 };
 /** Modellenként egy klipből csak ez a szakasz játszódik a támadás idejében: [kezdet, vég, becsapódás hányada].
  *  Pl. a Mixamo "Punching Bag" sokáig készülődik és sokszor üt; Borginál egy jobb-bal kombó kell belőle. */
 const SPAN: Record<string, Partial<Record<string, [number, number, number]>>> = { borgi: { attack: [1.0, 2.35, 0.33] } };
@@ -76,7 +78,7 @@ async function load(kind: string, url: string) {
   const box = new THREE.Box3().setFromObject(scene, true);
   posed?.stopAllAction();
   const size = box.getSize(new THREE.Vector3());
-  const k = HEIGHT / Math.max(0.001, size.y);
+  const k = (HEIGHT / Math.max(0.001, size.y)) * (SCALE[kind] ?? 1);
   const root = new THREE.Group();
   const center = box.getCenter(new THREE.Vector3());
   scene.position.set(-center.x, -box.min.y, -center.z);
