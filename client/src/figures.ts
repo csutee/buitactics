@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { LEGEND_BUILDERS, LEGEND_COLORS } from './legends.ts';
 import { UNITS } from '../../shared/game.ts';
-import { buildModel, buildProp, playModel, type Anim } from './models.ts';
-import { aqua, aszabo, ball, borgi, bui, car, csepszi, desh, gmar, hades, kartalib, kevin, key, szoboszlai, thommas } from './heroes.ts';
+import { buildModel, buildProp, hasModel, playModel, type Anim } from './models.ts';
+import { aqua, aszabo, ball, borgi, bui, car, controller, csepszi, desh, gmar, hades, kartalib, kevin, key, szoboszlai, thommas } from './heroes.ts';
 import { Sculptor, box, cyl, face, lathe, sphere, torus, tube, type Model, type PartName } from './sculpt.ts';
 /** Desh kukája ennyivel áll előtte (a figura saját egységében). */
 const BIN_Z = 0.75;
+/** Gmar képességénél ennyi idő alatt ül le, utána kontrollerrel játszik. */
+const SIT_MS = 500;
 
 // Figurák összerakása és mozgatása. Saját GLB modellnél a makeFigure adott ágát kell lecserélni.
 
@@ -179,6 +181,15 @@ export function makeFigure(kind: string, star = 1) {
       bin.name = 'kuka';
       g.add(bin);
     }
+    // Gmar kontrollere: csak a képesség alatt látszik, a két keze között
+    if (kind === 'gmar' && custom.anim?.actions.game) {
+      const s = new Sculptor().part('body', [0, 0, 0]);
+      controller(s, [0, 0, 0], 0.55);
+      const pad = new THREE.Mesh(s.finish().get('body')!.geo, skinMaterial);
+      pad.name = 'pad';
+      pad.visible = false;
+      g.add(pad);
+    }
   } else for (const [name, { pivot, geo }] of modelOf(kind)) {
     const joint = new THREE.Group();
     joint.position.set(...pivot);
@@ -197,25 +208,31 @@ export function makeFigure(kind: string, star = 1) {
   }
   g.userData = { rig, kind, phase: g.id * 1.3, anim: custom?.anim ?? null };
   // Gmar magasabb a többieknél
-  g.scale.setScalar([1, 0.9, 1.05, 1.25][star] * (kind === 'gmar' ? 1.3 : 1));
+  g.scale.setScalar([1, 0.9, 1.05, 1.25][star] * (kind === 'gmar' && !hasModel(kind) ? 1.3 : 1));
   return g;
 }
 
-export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ attack: number; cast: number; stunned: boolean; dancing?: boolean; resting?: boolean; spinning?: boolean; dying?: boolean; /** A halál hányadánál tart (0–1); a modell halálanimációja ehhez igazodik. */ dyingP?: number };
+export type Pose = { moving: boolean; /** 0–1 között, különben nincs */ attack: number; cast: number; stunned: boolean; dancing?: boolean; resting?: boolean; spinning?: boolean; dying?: boolean; /** Gmar képessége óta eltelt idő (ms), amíg tart. */ gaming?: number; /** A halál hányadánál tart (0–1); a modell halálanimációja ehhez igazodik. */ dyingP?: number };
 
 /** Állás, séta, támadás, képesség és kábultság a testrészek forgatásával. */
-export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting, spinning, dying, dyingP }: Pose) {
+export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast, stunned, dancing, resting, spinning, dying, dyingP, gaming }: Pose) {
   const { rig, kind, phase, anim } = g.userData as { rig: Partial<Record<PartName, THREE.Group>>; kind: string; phase: number; anim: Anim | null };
   // Animált modell: a saját animációi közül választunk
   if (anim) {
     // Távolsági hős (pl. varázsló) sima támadása is varázslás, nem ütés
     const ranged = (UNITS[kind]?.range ?? 1) > 1;
-    const want = dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? (anim.actions.spell ? 'spell' : 'cast') : attack > 0 && attack < 1 ? (ranged ? 'cast' : 'attack') : moving ? 'run' : 'idle';
+    const sitting = gaming !== undefined && !!anim.actions.game && !dying && !stunned;
+    const want = sitting ? (gaming! < SIT_MS && anim.actions.sit ? 'sit' : 'game') : dying ? 'death' : dancing ? 'dance' : stunned ? 'stun' : cast > 0 && cast < 1 ? (anim.actions.spell ? 'spell' : 'cast') : attack > 0 && attack < 1 ? (ranged ? 'cast' : 'attack') : moving ? 'run' : 'idle';
     // A halálklip végén hosszan fekszik: a mozdulat 85%-át sűrítjük a halál idejébe
     // A képesség (spell) mozdulata a varázslás rövid idejébe sűrítve, szinte azonnal lefut
-    const progress = want === 'spell' ? cast : want === 'death' && dyingP !== undefined ? Math.min(1, dyingP) * 0.85
+    const progress = want === 'sit' ? gaming! / SIT_MS : want === 'spell' ? cast : want === 'death' && dyingP !== undefined ? Math.min(1, dyingP) * 0.85
       : want === 'attack' || (want === 'cast' && !(cast > 0 && cast < 1)) ? attack : undefined;
     playModel(anim, ms, want, progress);
+    const pad = g.getObjectByName('pad');
+    if (pad) {
+      pad.visible = want === 'game';
+      if (pad.visible) holdBetweenHands(g, pad);
+    }
     // Desh halálakor a kuka is ráborul: előrebillen felé, és utánacsúszik
     const bin = g.getObjectByName('kuka');
     if (bin) {
@@ -296,6 +313,24 @@ export function dispose(root: THREE.Object3D) {
 }
 
 /** Animált modell jobb kezének helye a világban (a lövedékek innen indulnak); csontváz nélkül null. */
+/** A tárgyat a modell két keze közé teszi, a két kezet összekötő iránnyal párhuzamosan. */
+function holdBetweenHands(g: THREE.Group, obj: THREE.Object3D) {
+  let hands = g.userData.hands as [THREE.Object3D, THREE.Object3D] | undefined;
+  if (!hands) {
+    let l: THREE.Object3D | undefined, r: THREE.Object3D | undefined;
+    g.traverse((o) => { if (/LeftHand$/i.test(o.name)) l = o; if (/RightHand$/i.test(o.name)) r = o; });
+    if (!l || !r) return;
+    hands = [l, r];
+    g.userData.hands = hands;
+  }
+  g.updateMatrixWorld(true);
+  const a = g.worldToLocal(hands[0].getWorldPosition(new THREE.Vector3()));
+  const b = g.worldToLocal(hands[1].getWorldPosition(new THREE.Vector3()));
+  obj.position.copy(a).add(b).multiplyScalar(0.5);
+  const side = b.sub(a).setY(0).normalize();
+  obj.rotation.set(0, Math.atan2(side.z, -side.x), 0);
+}
+
 export function handPosition(g: THREE.Object3D): THREE.Vector3 | null {
   let hand = g.userData.hand as THREE.Object3D | null | undefined;
   if (hand === undefined) {

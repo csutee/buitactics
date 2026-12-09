@@ -41,7 +41,11 @@ const TURN: Record<string, number> = {};
 const SCALE: Record<string, number> = { bui: 0.85 };
 /** Modellenként egy klipből csak ez a szakasz játszódik a támadás idejében: [kezdet, vég, becsapódás hányada].
  *  Pl. a Mixamo "Punching Bag" sokáig készülődik és sokszor üt; Borginál egy jobb-bal kombó kell belőle. */
-const SPAN: Record<string, Partial<Record<string, [number, number, number]>>> = { borgi: { attack: [1.0, 2.35, 0.33] } };
+const SPAN: Record<string, Partial<Record<string, [number, number, number]>>> = {
+  borgi: { attack: [1.0, 2.35, 0.33] },
+  // Gmar a Sitting klipből csak a leülést játssza le (az elején és a végén mozdulatlan)
+  gmar: { sit: [1.55, 2.75, 0] },
+};
 /** A klip lejátszott szakaszának hossza (mp) és a becsapódás hányada, ha a modellnél meg van adva. */
 export function spanOf(kind: string, clip: string) {
   const s = SPAN[kind]?.[clip];
@@ -79,7 +83,7 @@ function toon(scene: THREE.Object3D, skinned: boolean) {
   for (const [mesh, line] of outlines) mesh.add(line);
 }
 
-const CLIPS = { idle: /idle|stand/i, run: /run|walk/i, attack: /attack|punch|slash|hit/i, cast: /cast|throw/i, spell: /spell|heal/i, stun: /stun|dizzy/i, death: /death|dying|die/i, dance: /dance/i };
+const CLIPS = { idle: /idle|stand/i, run: /run|walk/i, attack: /attack|punch|slash|hit/i, cast: /cast|throw/i, spell: /spell|heal/i, stun: /stun|dizzy/i, death: /death|dying|die/i, dance: /dance/i, sit: /^sit/i, game: /gaming|game/i };
 
 async function load(kind: string, url: string) {
   const gltf = await new GLTFLoader().loadAsync(url);
