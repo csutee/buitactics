@@ -15,7 +15,7 @@ const propFiles = import.meta.glob('./props/*.glb', { query: '?url', import: 'de
  *  double: a háló egy része fordított irányú (generált modell), ezért mindkét oldalát rajzoljuk, különben lyukas. */
 const PROPS: Record<string, { height: number; turn: number; outline?: boolean; double?: boolean }> = {
   kuka: { height: 1.15, turn: -Math.PI / 2 },
-  hades: { height: 1.1, turn: Math.PI / 2, outline: false },
+  hades: { height: 1.1, turn: 0.67, outline: false },
 };
 const props = new Map<string, THREE.Object3D>();
 

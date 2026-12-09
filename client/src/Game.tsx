@@ -21,11 +21,14 @@ function damageDealt(g: GameView, now: number) {
   if (!b || b.id !== g.battleId) return [];
   const sums = b.fighters.filter((f) => f.side === g.battleSide && !f.summoned).map((f) => ({ id: f.id, def: f.def, sum: 0 }));
   const byId = new Map(sums.map((s) => [s.id, s]));
-  for (const e of b.events) {
+  for (const [i, e] of b.events.entries()) {
     if (b.startAt + e.t > now) break;
     if (e.k === 'spawn' && b.fighters[e.u].side === g.battleSide) {
-      const dog = { id: e.u, def: b.fighters[e.u].def, sum: 0 };
-      sums.push(dog);
+      // A megidézett kutya (Hádész) sebzése a gazdájáé: a megidézés utáni buff esemény őt jelöli
+      const next = b.events[i + 1];
+      const owner = next?.k === 'buff' ? byId.get(next.u) : undefined;
+      const dog = owner ?? { id: e.u, def: b.fighters[e.u].def, sum: 0 };
+      if (!owner) sums.push(dog);
       byId.set(e.u, dog);
     }
     const s = (e.k === 'atk' || e.k === 'hit') && byId.get(e.u);
