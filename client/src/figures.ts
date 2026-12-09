@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { LEGEND_BUILDERS, LEGEND_COLORS } from './legends.ts';
 import { UNITS } from '../../shared/game.ts';
-import { buildModel, playModel, type Anim } from './models.ts';
+import { buildModel, buildProp, playModel, type Anim } from './models.ts';
 import { aqua, aszabo, ball, borgi, bui, car, csepszi, desh, gmar, hades, kartalib, kevin, key, szoboszlai, thommas } from './heroes.ts';
 import { Sculptor, box, cyl, face, lathe, sphere, torus, tube, type Model, type PartName } from './sculpt.ts';
+/** Desh kukája ennyivel áll előtte (a figura saját egységében). */
+const BIN_Z = 0.75;
 
 // Figurák összerakása és mozgatása. Saját GLB modellnél a makeFigure adott ágát kell lecserélni.
 
@@ -170,6 +172,12 @@ export function makeFigure(kind: string, star = 1) {
   if (custom) {
     g.add(custom.root);
     rig.body = custom.root;
+    // Desh a zöld kukát tolja maga előtt
+    const bin = kind === 'desh' ? buildProp('kuka') : null;
+    if (bin) {
+      bin.position.z = BIN_Z;
+      g.add(bin);
+    }
   } else for (const [name, { pivot, geo }] of modelOf(kind)) {
     const joint = new THREE.Group();
     joint.position.set(...pivot);

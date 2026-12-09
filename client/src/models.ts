@@ -8,6 +8,30 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 // ha nincsenek, a modell egészét mozgatjuk (lélegzés, előredőlés ütéskor).
 
 const files = import.meta.glob('./models/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+// Tárgyak (pl. Desh kukája): client/src/props/<név>.glb, mozdulatlanok, a figurához csatoljuk őket
+const propFiles = import.meta.glob('./props/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+/** Tárgyak magassága (a hősök 2.05 magasak) és forgatása, hogy a fogantyú a hős felé nézzen. */
+const PROPS: Record<string, { height: number; turn: number }> = { kuka: { height: 1.15, turn: Math.PI } };
+const props = new Map<string, THREE.Object3D>();
+
+async function loadProp(name: string, url: string) {
+  const scene = (await new GLTFLoader().loadAsync(url)).scene;
+  toon(scene, false);
+  const box = new THREE.Box3().setFromObject(scene);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  scene.position.set(-center.x, -box.min.y, -center.z);
+  const holder = new THREE.Group();
+  holder.add(scene);
+  holder.scale.setScalar((PROPS[name]?.height ?? 1) / Math.max(0.001, size.y));
+  holder.rotation.y = PROPS[name]?.turn ?? 0;
+  props.set(name, holder);
+}
+
+/** A tárgy egy példánya (a háló és az anyag közös), vagy null, ha nincs ilyen fájl. */
+export function buildProp(name: string): THREE.Object3D | null {
+  return props.get(name)?.clone(true) ?? null;
+}
 
 /** Ilyen magasra méretezzük a modelleket, hogy illeszkedjenek a táblához és a többi figurához. */
 const HEIGHT = 2.05;
@@ -106,7 +130,10 @@ async function load(kind: string, url: string) {
 
 let ready = false;
 export const modelsReady: Promise<void> = Promise.allSettled(
-  Object.entries(files).map(([path, url]) => load(path.split('/').pop()!.replace(/\.glb$/, ''), url)),
+  [
+    ...Object.entries(files).map(([path, url]) => load(path.split('/').pop()!.replace(/\.glb$/, ''), url)),
+    ...Object.entries(propFiles).map(([path, url]) => loadProp(path.split('/').pop()!.replace(/\.glb$/, ''), url)),
+  ],
 ).then((results) => {
   for (const r of results) if (r.status === 'rejected') console.warn('Nem sikerült betölteni egy modellt:', r.reason);
   ready = true;

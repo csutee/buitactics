@@ -4,7 +4,7 @@
 
 - `npm run dev`: szerver (3001) + Vite (5173). `npm test`, `npm run build` (típusellenőrzéssel).
 - `npm run debug -- rank <név> <rang> [divízió] <LP>` / `reset <név>`: rang beállítása teszteléshez (közvetlenül a DB-t írja, a játékból nem érhető el).
-- `tools/mixamo-merge.py`: Mixamo FBX-animációk összefűzése egy GLB-be Blenderrel (használat a fájl elején); `tools/rig-from.py`: egy animált modell csontváza és animációi egy csontváz nélküli modellre.
+- `tools/mixamo-merge.py`: Mixamo FBX-animációk összefűzése egy GLB-be Blenderrel (használat a fájl elején); `tools/rig-from.py`: egy animált modell csontváza és animációi egy csontváz nélküli modellre; `tools/prop-reduce.py`: mozdulatlan tárgy (`client/src/props/`) csökkentése és színátsütése.
 - `npm start`: a lefordított klienst is a játékszerver adja ki. Env: `SERVER_PORT`, `HOST`, `MATCH_SIZE`,
   `BOTS_AFTER_SECONDS`, `COOKIE_SECURE=1` (HTTPS mögött kötelező), `TRUST_PROXY=1` (csak proxy mögött).
 - Éles futtatás: `Dockerfile`, `deploy/` (Compose + Caddy), `.github/workflows/deploy.yml` (main push: teszt, GHCR image, kitelepítés SSH-n). Útmutató: `deploy/README.md`.
