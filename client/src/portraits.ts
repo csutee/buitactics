@@ -11,7 +11,7 @@ addEventListener('models-ready', () => { cache = null; });
 // Kézzel készült képek (client/src/splash/<hős>.webp vagy .png): ezeknél a 3D-s arckép helyett ez látszik mindenhol.
 // A kép a portrék méretére (320×200) vágva, a SPLASH-ben megadott sávból: [bal, felső, szélesség] a kép arányában.
 const splashFiles = import.meta.glob('./splash/*.{webp,png}', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
-const SPLASH: Record<string, [number, number, number]> = { desh: [0.28, 0, 0.63], csepszi: [0.24, 0, 0.6], gmar: [0.26, 0, 0.4], bui: [0.24, 0, 0.5] };
+const SPLASH: Record<string, [number, number, number]> = { desh: [0.28, 0, 0.63], csepszi: [0.24, 0, 0.6], gmar: [0.26, 0, 0.4], bui: [0.24, 0, 0.5], borgi: [0.22, 0, 0.62] };
 const splashImages = new Map<string, HTMLImageElement>();
 for (const [path, url] of Object.entries(splashFiles)) {
   const img = new Image();
