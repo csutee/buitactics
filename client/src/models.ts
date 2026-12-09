@@ -11,12 +11,18 @@ const files = import.meta.glob('./models/*.glb', { query: '?url', import: 'defau
 // Tárgyak (pl. Desh kukája): client/src/props/<név>.glb, mozdulatlanok, a figurához csatoljuk őket
 const propFiles = import.meta.glob('./props/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 /** Tárgyak magassága (a hősök 2.05 magasak) és forgatása, hogy a fogantyú a hős felé nézzen. */
-const PROPS: Record<string, { height: number; turn: number }> = { kuka: { height: 1.15, turn: -Math.PI / 2 } };
+/** outline: false, ha a sűrű, apró részletes hálón (pl. szőr) a körvonal foltokban átütne.
+ *  double: a háló egy része fordított irányú (generált modell), ezért mindkét oldalát rajzoljuk, különben lyukas. */
+const PROPS: Record<string, { height: number; turn: number; outline?: boolean; double?: boolean }> = {
+  kuka: { height: 1.15, turn: -Math.PI / 2 },
+  hades: { height: 1.1, turn: Math.PI / 2, outline: false },
+};
 const props = new Map<string, THREE.Object3D>();
 
 async function loadProp(name: string, url: string) {
   const scene = (await new GLTFLoader().loadAsync(url)).scene;
-  toon(scene, false);
+  toon(scene, PROPS[name]?.outline === false);
+  if (PROPS[name]?.double) scene.traverse((o) => { if (o instanceof THREE.Mesh) (o.material as THREE.Material).side = THREE.DoubleSide; });
   const box = new THREE.Box3().setFromObject(scene);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());

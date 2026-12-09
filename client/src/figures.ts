@@ -173,6 +173,8 @@ export function makeFigure(kind: string, star = 1) {
   const rig: Partial<Record<PartName, THREE.Group>> = {};
   // Saját 3D modell, ha van; animáció nélkül az egész modell a „test”, így lélegzik és előredől
   const custom = buildModel(kind);
+  // Hádész (Shiba Inu) mozdulatlan modell: a test egészét mozgatjuk kódból
+  const dog = !custom && kind === 'hades' ? buildProp('hades') : null;
   if (custom) {
     g.add(custom.root);
     rig.body = custom.root;
@@ -192,6 +194,11 @@ export function makeFigure(kind: string, star = 1) {
       pad.visible = false;
       g.add(pad);
     }
+  } else if (dog) {
+    const body = new THREE.Group();
+    body.add(dog);
+    g.add(body);
+    rig.body = body;
   } else for (const [name, { pivot, geo }] of modelOf(kind)) {
     const joint = new THREE.Group();
     joint.position.set(...pivot);
@@ -279,6 +286,13 @@ export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast
     armR?.rotation.set(swing * 0.6 + hit * 0.7, 0, 0.1 + hit * 0.5);
     armL?.rotation.set(swing * -0.6 - hit * 0.7, 0, -0.1 - hit * 0.5);
     if (prop) prop.visible = !hit && !spell;
+  }
+  if (kind === 'hades' && body && !rig.head) {
+    // A kutya futáskor szökdécsel, támadáskor előreugrik és harap
+    const hop = moving && !stunned ? Math.abs(Math.sin(t * 9)) : 0;
+    body.position.set(0, hop * 0.18 + hit * 0.12, hit * 0.35);
+    body.rotation.set(hop * 0.12 - hit * 0.2 + (stunned ? 0 : 0), stunned ? Math.sin(t * 5) * 0.2 : 0, stunned ? 0.15 : 0);
+    if (dancing) body.rotation.set(-0.25 * Math.abs(Math.sin(t * 11)), Math.sin(t * 11) * 0.5, 0);
   }
   if (dancing) {
     const beat = Math.sin(t * 11);
