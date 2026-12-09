@@ -9,6 +9,8 @@
 	}
 	# Naplónéző jelszóval; a jelszó hash-e a .env fájlban (lásd deploy/README.md)
 	handle /logs* {
+		# A naplónéző saját (folyamatos) kérései ne töltsék tele a naplót
+		log_skip
 		basic_auth {
 			{$LOGS_USER} {$LOGS_HASH}
 		}
