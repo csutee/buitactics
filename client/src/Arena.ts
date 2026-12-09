@@ -5,7 +5,7 @@ import {
 } from '../../shared/game.ts';
 import { animateFigure, dispose, makeFigure } from './figures.ts';
 import { THEMES, buildScenery } from './scenery.ts';
-import { hasDeath, hasModel } from './models.ts';
+import { hasDeath, hasModel, spanOf } from './models.ts';
 import type { ArenaId } from '../../shared/cosmetics.ts';
 
 const SIZE = HEX;
@@ -25,7 +25,7 @@ type Entity = {
   slide?: boolean;
   /** A csúszás végén a földet érés pillanata (összenyomódáshoz) és az alap méret. */
   landAt?: number; baseScale?: number;
-  hitAt: number; swing: number; cheerAt?: number; portalScale?: number; castAt: number; status: string; statusUntil: number; ability: string; abilityUntil: number; lunge: THREE.Vector3 | null; stunUntil: number; dyingAt: number; lag: number; dropAt: number;
+  hitAt: number; lastHit?: number; swing: number; cheerAt?: number; portalScale?: number; castAt: number; status: string; statusUntil: number; ability: string; abilityUntil: number; lunge: THREE.Vector3 | null; stunUntil: number; dyingAt: number; lag: number; dropAt: number;
   hp: number; maxHp: number; mana: number; maxMana: number; enemy: boolean;
 };
 type Item = {
@@ -547,7 +547,11 @@ export class Arena {
       u.mana = ev.mana;
       const { def } = this.battle!.fighters[ev.u];
       const ranged = UNITS[def].range > 1;
-      const impact = at + (ranged ? swingMs(def) * release(def) + SHOT_MS : SWING_MS * IMPACT);
+      // Saját modell kijelölt ütésszakasszal (pl. Borgi jobb-bal kombója): a mozdulat a két támadás közti időt
+      // tölti ki, így nagyobb támadási sebességnél gyorsabb; a saját tempójánál lassabb sosem lesz.
+      const combo = ranged ? null : spanOf(def, 'attack');
+      const swing = combo ? Math.max(300, Math.min(((u.lastHit ? at - u.lastHit : 1000 / UNITS[def].speed)) * 0.9, combo.seconds * 1000)) : swingMs(def);
+      const impact = at + (ranged ? swing * release(def) + SHOT_MS : combo ? swing * combo.hit : SWING_MS * IMPACT);
       const hp = ev.hp;
       this.later(impact, () => {
         this.setHp(v, Math.min(v.hp, hp));
@@ -555,7 +559,8 @@ export class Arena {
       });
       if (!fresh) return;
       u.hitAt = at;
-      u.swing = swingMs(def);
+      u.lastHit = at;
+      u.swing = swing;
       u.lunge = ranged ? null : aim.normalize();
       // A lövedék a lendítés után indul
       const fire = at + u.swing * release(def);

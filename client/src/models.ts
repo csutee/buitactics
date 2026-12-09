@@ -13,9 +13,14 @@ const files = import.meta.glob('./models/*.glb', { query: '?url', import: 'defau
 const HEIGHT = 2.05;
 /** Modellenkénti forgatás (radián), ha a generált modell nem szemből néz. */
 const TURN: Record<string, number> = {};
-/** Modellenként egy klipből csak ez a szakasz (másodperc) játszódik a támadás idejében: pl. a Mixamo
- *  "Punching Bag" sokáig készülődik és többször üt, ebből egyetlen ütés kell. */
-const SPAN: Record<string, Partial<Record<string, [number, number]>>> = { borgi: { attack: [1.0, 1.75] } };
+/** Modellenként egy klipből csak ez a szakasz játszódik a támadás idejében: [kezdet, vég, becsapódás hányada].
+ *  Pl. a Mixamo "Punching Bag" sokáig készülődik és sokszor üt; Borginál egy jobb-bal kombó kell belőle. */
+const SPAN: Record<string, Partial<Record<string, [number, number, number]>>> = { borgi: { attack: [1.0, 2.35, 0.33] } };
+/** A klip lejátszott szakaszának hossza (mp) és a becsapódás hányada, ha a modellnél meg van adva. */
+export function spanOf(kind: string, clip: string) {
+  const s = SPAN[kind]?.[clip];
+  return s ? { seconds: s[1] - s[0], hit: s[2] } : null;
+}
 
 type Source = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; skinned: boolean };
 const sources = new Map<string, Source>();
@@ -113,7 +118,7 @@ export const hasDeath = (kind: string) => sources.get(kind)?.clips.some((c) => C
 export const hasModel = (kind: string) => sources.has(kind);
 
 export type ClipName = keyof typeof CLIPS;
-export type Anim = { mixer: THREE.AnimationMixer; actions: Partial<Record<ClipName, THREE.AnimationAction>>; current: ClipName | null; last: number; spans: Partial<Record<string, [number, number]>> };
+export type Anim = { mixer: THREE.AnimationMixer; actions: Partial<Record<ClipName, THREE.AnimationAction>>; current: ClipName | null; last: number; spans: Partial<Record<string, [number, number, number]>> };
 
 /** A modell egy példánya, vagy null, ha ehhez a hőshöz nincs (még) modell. */
 export function buildModel(kind: string): { root: THREE.Group; anim: Anim | null } | null {
