@@ -11,7 +11,7 @@ const files = import.meta.glob('./models/*.glb', { query: '?url', import: 'defau
 // Tárgyak (pl. Desh kukája): client/src/props/<név>.glb, mozdulatlanok, a figurához csatoljuk őket
 const propFiles = import.meta.glob('./props/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 /** Tárgyak magassága (a hősök 2.05 magasak) és forgatása, hogy a fogantyú a hős felé nézzen. */
-const PROPS: Record<string, { height: number; turn: number }> = { kuka: { height: 1.15, turn: Math.PI } };
+const PROPS: Record<string, { height: number; turn: number }> = { kuka: { height: 1.15, turn: -Math.PI / 2 } };
 const props = new Map<string, THREE.Object3D>();
 
 async function loadProp(name: string, url: string) {

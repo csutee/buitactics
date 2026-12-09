@@ -176,6 +176,7 @@ export function makeFigure(kind: string, star = 1) {
     const bin = kind === 'desh' ? buildProp('kuka') : null;
     if (bin) {
       bin.position.z = BIN_Z;
+      bin.name = 'kuka';
       g.add(bin);
     }
   } else for (const [name, { pivot, geo }] of modelOf(kind)) {
@@ -215,6 +216,14 @@ export function animateFigure(g: THREE.Group, ms: number, { moving, attack, cast
     const progress = want === 'spell' ? cast : want === 'death' && dyingP !== undefined ? Math.min(1, dyingP) * 0.85
       : want === 'attack' || (want === 'cast' && !(cast > 0 && cast < 1)) ? attack : undefined;
     playModel(anim, ms, want, progress);
+    // Desh halálakor a kuka is ráborul: előrebillen felé, és utánacsúszik
+    const bin = g.getObjectByName('kuka');
+    if (bin) {
+      const fall = dying ? Math.min(1, (dyingP ?? 1) * 1.6) : 0;
+      const ease = fall * fall * (3 - 2 * fall);
+      bin.rotation.x = -ease * Math.PI / 2;
+      bin.position.z = BIN_Z - ease * 0.55;
+    }
     return;
   }
   const t = ms / 1000 + phase;
