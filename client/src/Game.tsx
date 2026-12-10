@@ -16,25 +16,46 @@ const PHASE = { carousel: 'Carousel', planning: 'Előkészület', combat: 'Harc'
 const ROUND_ICON = { carousel: '🎠', pve: '🐀', pvp: '⚔️' };
 
 /** A nézett játékos egységeinek eddigi sebzése, a visszajátszás pillanatáig. */
-function damageDealt(g: GameView, now: number) {
+export type StatMode = 'dealt' | 'taken' | 'heal';
+export const STAT_LABEL: Record<StatMode, string> = { dealt: 'Okozott sebzés', taken: 'Elszenvedett sebzés', heal: 'Gyógyulás és pajzs' };
+
+/** Egy oldal egységeinek eddigi okozott vagy elszenvedett sebzése, illetve kapott gyógyulása és pajzsa, a visszajátszás pillanatáig. */
+function battleStats(g: GameView, now: number, side: number, mode: StatMode) {
   const b = feed.battle;
   if (!b || b.id !== g.battleId) return [];
-  const sums = b.fighters.filter((f) => f.side === g.battleSide && !f.summoned).map((f) => ({ id: f.id, def: f.def, sum: 0 }));
+  const sums = b.fighters.filter((f) => f.side === side && !f.summoned).map((f) => ({ id: f.id, def: f.def, sum: 0 }));
   const byId = new Map(sums.map((s) => [s.id, s]));
   for (const [i, e] of b.events.entries()) {
     if (b.startAt + e.t > now) break;
-    if (e.k === 'spawn' && b.fighters[e.u].side === g.battleSide) {
-      // A megidézett kutya (Hádész) sebzése a gazdájáé: a megidézés utáni buff esemény őt jelöli
+    if (e.k === 'spawn' && b.fighters[e.u].side === side) {
+      // A megidézett kutya (Hádész) számai a gazdájáé: a megidézés utáni buff esemény őt jelöli
       const next = b.events[i + 1];
       const owner = next?.k === 'buff' ? byId.get(next.u) : undefined;
       const dog = owner ?? { id: e.u, def: b.fighters[e.u].def, sum: 0 };
       if (!owner) sums.push(dog);
       byId.set(e.u, dog);
     }
-    const s = (e.k === 'atk' || e.k === 'hit') && byId.get(e.u);
-    if (s) s.sum += e.dmg;
+    const s = mode === 'dealt' ? (e.k === 'atk' || e.k === 'hit') && byId.get(e.u)
+      : mode === 'taken' ? (e.k === 'atk' || e.k === 'hit') && byId.get(e.v)
+      : (e.k === 'heal' || e.k === 'shield') && byId.get(e.u);
+    if (s) s.sum += e.k === 'atk' || e.k === 'hit' ? e.dmg : e.k === 'heal' || e.k === 'shield' ? e.n : 0;
   }
   return sums.sort((x, y) => y.sum - x.sum);
+}
+
+function StatColumn({ title, mode, rows, faces }: { title: string; mode: StatMode; rows: { id: number; def: string; sum: number }[]; faces: Record<string, string> }) {
+  const top = Math.max(1, ...rows.map((r) => r.sum));
+  return (
+    <section className={`stat ${mode}`}>
+      <h3>{title}<small>{STAT_LABEL[mode]}</small></h3>
+      {rows.map((d) => (
+        <div key={d.id}>
+          <img src={faces[d.def]} alt="" className={`c${UNITS[d.def].cost}`} />
+          <span><b>{UNITS[d.def].name}</b>{Math.round(d.sum).toLocaleString('hu')}<i style={{ width: `${(100 * d.sum) / top}%` }} /></span>
+        </div>
+      ))}
+    </section>
+  );
 }
 
 /** Bronz, ezüst, arany, mint a TFT-ben; az egyfokozatú jelleg rögtön arany, az egyedi narancs. */
@@ -272,7 +293,11 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
 
   const board = g?.units.filter((u) => u.slot >= 9).length ?? 0;
   const faces = portraits();
-  const damage = g ? damageDealt(g, Date.now() + feed.skew) : [];
+  const [statMode, setStatMode] = useState<StatMode>('dealt');
+  const [statFoe, setStatFoe] = useState(false);
+  const statNow = Date.now() + feed.skew;
+  const damage = g ? battleStats(g, statNow, g.battleSide, statMode) : [];
+  const foeStats = g && statFoe ? battleStats(g, statNow, 1 - g.battleSide, statMode) : [];
   const info = selected && UNITS[selected.def];
   const sandbox = !!g?.sandbox;
   const planning = g?.phase === 'planning';
@@ -376,14 +401,15 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
             ) : <i key={i} />)}
           </div>
           {damage.length > 0 && !selected && (
-            <div className="damage">
-              <h3>{g.players[g.watching].name}<small>Okozott sebzés</small></h3>
-              {damage.map((d) => (
-                <div key={d.id}>
-                  <img src={faces[d.def]} alt="" className={`c${UNITS[d.def].cost}`} />
-                  <span><b>{UNITS[d.def].name}</b>{d.sum.toLocaleString('hu')}<i style={{ width: `${(100 * d.sum) / Math.max(1, damage[0].sum)}%` }} /></span>
-                </div>
-              ))}
+            <div className={statFoe ? 'damage both' : 'damage'}>
+              <button className="foe-toggle" onClick={() => setStatFoe(!statFoe)} title={statFoe ? 'Ellenfél elrejtése' : 'Ellenfél mutatása'}>{statFoe ? '›' : '‹'}</button>
+              {statFoe && <StatColumn title={g.opponent || 'Ellenfél'} mode={statMode} rows={foeStats} faces={faces} />}
+              <StatColumn title={g.players[g.watching].name} mode={statMode} rows={damage} faces={faces} />
+              <nav>
+                {(['dealt', 'taken', 'heal'] as const).map((m) => (
+                  <button key={m} className={m === statMode ? 'on' : ''} onClick={() => setStatMode(m)} title={STAT_LABEL[m]}>{{ dealt: '⚔️', taken: '🛡️', heal: '💚' }[m]}</button>
+                ))}
+              </nav>
             </div>
           )}
           {tip && !item && (
