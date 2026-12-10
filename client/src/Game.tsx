@@ -113,6 +113,11 @@ function TraitList({ title, units, tip }: { title?: string; units: { def: string
 /** Aranyérme ikon: a 🪙 emoji Windows 10-en üres négyzet, ezért CSS rajzolja. */
 const Coin = () => <i className="coin-icon" aria-hidden="true" />;
 
+/** A bolt kártyáján a hős jellegei ikonnal és névvel, egymás alatt. */
+function CardTraits({ def }: { def: string }) {
+  const traits = UNITS[def].traits ?? [];
+  return traits.length ? <i className="ctraits">{traits.map((t) => <span key={t}>{TRAITS[t].icon} {TRAITS[t].name}</span>)}</i> : null;
+}
 const traitIcons = (def: string) => (UNITS[def].traits ?? []).map((t) => TRAITS[t].icon).join('');
 
 export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: string) => void }) {
@@ -498,8 +503,7 @@ export function Game({ onLeave, onError }: { onLeave: () => void; onError: (e: s
                         onClick={() => act({ type: 'buy', i })}>
                         {faces[d] && <img src={faces[d]} alt="" draggable={false} />}
                         {buyStar(g.units, d) > 0 && <em className="upstar" aria-label={`Vásárlás után ${buyStar(g.units, d)} csillagos`}>{'★'.repeat(buyStar(g.units, d))}</em>}
-                    {traitIcons(d) && <i className="ctraits" title={(UNITS[d].traits ?? []).map((t) => TRAITS[t].name).join(', ')}>{traitIcons(d)}</i>}
-                        <small>{UNITS[d].skill}</small>
+                        <CardTraits def={d} />
                         <span><b>{UNITS[d].name}</b><b><Coin />{UNITS[d].cost}</b></span>
                       </button>
                     ) : <div key={i} className="card empty" />)}

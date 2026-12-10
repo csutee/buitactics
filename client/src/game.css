@@ -173,19 +173,22 @@
 /* Jellegek */
 .traits { position: absolute; left: 66px; top: 130px; display: grid; gap: 4px; max-height: calc(100vh - 330px); overflow-y: auto; pointer-events: auto; }
 .traits h4 { margin: 6px 0 0; font-size: 12px; color: #e88; text-transform: uppercase; letter-spacing: .5px; }
-.trait { display: flex; align-items: center; gap: 6px; min-width: 168px; padding: 3px 8px 3px 3px; background: #0c1c22d9; border: 1px solid #2b444c; font-size: 12px; }
-.trait .hex { flex: none; width: 28px; height: 30px; display: grid; place-items: center; font-size: 15px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--tc, #2b3a40); }
+.trait { display: flex; align-items: center; gap: 7px; min-width: 180px; padding: 4px 9px 4px 4px; background: #0c1c22e6; border: 1px solid #2b444c; font-size: 13px; }
+.trait .hex { flex: none; width: 32px; height: 35px; display: grid; place-items: center; font-size: 17px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--tc, #2b3a40); }
 .trait > span:nth-child(2) { display: grid; line-height: 1.15; margin-right: auto; }
 .trait small { display: flex; gap: 3px; color: #7f8c90; }
 .trait small i { font-style: normal; }
 .trait small i.on { color: #fff; font-weight: 800; }
-.trait strong { font-size: 14px; }
+.trait strong { font-size: 16px; }
 .trait.off { opacity: .55; }
 .trait.bronze { --tc: linear-gradient(#c98a55, #7a4a26); }
 .trait.silver { --tc: linear-gradient(#e4ecf0, #8a99a3); }
 .trait.gold { --tc: linear-gradient(#ffe28a, #c18a17); }
 .trait.unique { --tc: linear-gradient(#ffb36b, #d2561e); }
 .card .ctraits { position: absolute; left: 4px; top: 4px; font-style: normal; font-size: 13px; letter-spacing: 1px; padding: 1px 4px; background: #0009; border-radius: 3px; }
+.shopbar:not(.picker) .card .ctraits { top: auto; bottom: 30px; left: 0; display: grid; gap: 1px; padding: 0 6px 2px; background: none; letter-spacing: 0; font-size: 12px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px #000, 0 0 3px #000; }
+.shopbar:not(.picker) .card::after { content: ''; position: absolute; inset: auto 0 26px; height: 50%; background: linear-gradient(#0000, #000a); pointer-events: none; }
+.shopbar:not(.picker) .card img { right: 0; height: calc(100% - 26px); object-position: 50% 15%; }
 .info .unit-traits { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 @media (max-width: 760px) { .traits { top: 100px; left: 44px; } .trait { min-width: 0; } .trait > span:nth-child(2) { display: none; } }
 .info button { pointer-events: auto; justify-self: start; }
@@ -296,3 +299,8 @@
 .card .upstar { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 2; font-style: normal; font-size: 16px; letter-spacing: 1px;
   color: var(--up); text-shadow: 0 0 6px var(--up), 0 1px 2px #000; animation: upstar 1s ease-in-out infinite; pointer-events: none; }
 @keyframes upstar { 0%, 100% { opacity: 1; transform: translateX(-50%) scale(1); } 50% { opacity: .55; transform: translateX(-50%) scale(1.15); } }
+
+/* Nagy képernyőn a HUD arányosan nagyobb (az elrendezés 800 px magasra készült) */
+@media (min-height: 880px) and (min-width: 1300px) { .hud, .traits, .ranking, .round, .info, .damage { zoom: 1.2; } }
+@media (min-height: 1000px) and (min-width: 1600px) { .hud, .traits, .ranking, .round, .info, .damage { zoom: 1.35; } }
+@media (min-height: 1300px) and (min-width: 2200px) { .hud, .traits, .ranking, .round, .info, .damage { zoom: 1.7; } }
