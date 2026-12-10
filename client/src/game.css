@@ -59,9 +59,9 @@
 .t-vest { --t1: #a98056; --t2: #35200f; }
 .t-belt { --t1: #54b06a; --t2: #0e3820; }
 .t-glove { --t1: #c654a0; --t2: #43103c; }
-.items { max-height: calc(100vh - 290px); overflow-y: auto; grid-auto-flow: row; position: absolute; left: 0; top: 130px; display: grid; gap: 4px; padding: 8px 8px 8px 6px; background: var(--teal); border: 2px solid var(--edge); border-left: 0; border-radius: 0 12px 12px 0; }
-.items > i { width: 36px; height: 36px; background: #050c0f; border: 1px solid #2b444c; }
-.items .tile { width: 36px; height: 36px; font-size: 22px; border-width: 2px; touch-action: none; cursor: grab; }
+.items { max-height: calc(100vh - 290px); overflow-y: auto; grid-auto-flow: row; position: absolute; left: 0; top: 130px; display: grid; gap: 7px; padding: 10px 9px 10px 8px; background: linear-gradient(90deg, #08141a, #0f2229); border: 2px solid var(--edge); border-left: 0; border-radius: 0 10px 10px 0; box-shadow: 0 4px 14px #0008; }
+.items > i { width: 38px; height: 38px; background: #03080a; border: 1px solid #22363d; box-shadow: inset 0 0 6px #000; }
+.items .tile { width: 38px; height: 38px; font-size: 22px; border-width: 2px; touch-action: none; cursor: grab; }
 .ghost { position: fixed; z-index: 5; width: 44px; height: 44px; font-size: 28px; transform: translate(-50%, -50%); pointer-events: none; }
 
 .round { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 5px; text-align: center; max-width: 100vw; }
@@ -181,14 +181,18 @@
 /* Jellegek */
 .traits { position: absolute; left: 66px; top: 130px; display: grid; gap: 4px; max-height: calc(100vh - 330px); overflow-y: auto; pointer-events: auto; }
 .traits h4 { margin: 6px 0 0; font-size: 12px; color: #e88; text-transform: uppercase; letter-spacing: .5px; }
-.trait { display: flex; align-items: center; gap: 7px; min-width: 180px; padding: 4px 9px 4px 4px; background: #0c1c22e6; border: 1px solid #2b444c; font-size: 13px; }
+.trait { display: flex; align-items: center; gap: 6px; min-width: 170px; padding: 3px 12px 3px 4px; background: linear-gradient(90deg, #0e1d24f2, #0e1d24b3); border: 1px solid #2b444c; border-radius: 0 6px 6px 0; font-size: 13px; }
+.trait strong { flex: none; display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 4px; background: #04090b; border: 1px solid #3a5560; font-size: 15px; font-variant-numeric: tabular-nums; }
 .trait .hex { flex: none; width: 32px; height: 35px; display: grid; place-items: center; font-size: 17px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--tc, #2b3a40); }
-.trait > span:nth-child(2) { display: grid; line-height: 1.15; margin-right: auto; }
-.trait small { display: flex; gap: 3px; color: #7f8c90; }
+.trait > span:last-child { display: grid; line-height: 1.15; margin-right: auto; }
+.trait b { font-weight: 600; }
+.trait small { display: flex; gap: 0; color: #7f8c90; font-size: 11px; }
+.trait small i + i::before { content: '›'; margin: 0 4px; color: #56656a; }
 .trait small i { font-style: normal; }
 .trait small i.on { color: #fff; font-weight: 800; }
-.trait strong { font-size: 16px; }
-.trait.off { opacity: .55; }
+
+.trait.off { background: #33434acc; border-color: #ffffff1f; color: #c4cbce; }
+.trait.off .hex { background: #26343a; filter: grayscale(1); opacity: .8; }
 .trait.bronze { --tc: linear-gradient(#c98a55, #7a4a26); }
 .trait.silver { --tc: linear-gradient(#e4ecf0, #8a99a3); }
 .trait.gold { --tc: linear-gradient(#ffe28a, #c18a17); }
@@ -198,7 +202,7 @@
 .shopbar:not(.picker) .card::after { content: ''; position: absolute; inset: auto 0 26px; height: 50%; background: linear-gradient(#0000, #000a); pointer-events: none; }
 .shopbar:not(.picker) .card img { right: 0; height: calc(100% - 26px); object-position: 50% 15%; }
 .info .unit-traits { display: flex; flex-wrap: wrap; gap: 4px 10px; }
-@media (max-width: 760px) { .traits { top: 100px; left: 44px; } .trait { min-width: 0; } .trait > span:nth-child(2) { display: none; } }
+@media (max-width: 760px) { .traits { top: 100px; left: 44px; } .trait { min-width: 0; } .trait > span:last-child { display: none; } }
 .info button { pointer-events: auto; justify-self: start; }
 
 /* Buborék a jellegekhez és tárgyakhoz */
@@ -309,6 +313,6 @@
 @keyframes upstar { 0%, 100% { opacity: 1; transform: translateX(-50%) scale(1); } 50% { opacity: .55; transform: translateX(-50%) scale(1.15); } }
 
 /* Nagy képernyőn a HUD arányosan nagyobb (az elrendezés 800 px magasra készült) */
-@media (min-height: 880px) and (min-width: 1300px) { .hud, .traits, .ranking, .round, .info, .damage { zoom: 1.2; } }
-@media (min-height: 1000px) and (min-width: 1600px) { .hud, .traits, .ranking, .round, .info, .damage { zoom: 1.35; } }
-@media (min-height: 1300px) and (min-width: 2200px) { .hud, .traits, .ranking, .round, .info, .damage { zoom: 1.7; } }
+@media (min-height: 880px) and (min-width: 1300px) { .hud, .traits, .items, .ranking, .round, .info, .damage { zoom: 1.2; } }
+@media (min-height: 1000px) and (min-width: 1600px) { .hud, .traits, .items, .ranking, .round, .info, .damage { zoom: 1.35; } }
+@media (min-height: 1300px) and (min-width: 2200px) { .hud, .traits, .items, .ranking, .round, .info, .damage { zoom: 1.7; } }

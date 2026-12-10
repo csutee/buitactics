@@ -122,8 +122,10 @@ function TraitList({ title, units, tip }: { title?: string; units: { def: string
         return (
           <div key={t.id} className={`trait ${traitLevel(t.id, t.tier)}`} onPointerEnter={tip(traitTip(t.id, t.count, t.tier, have))} onPointerLeave={tip(null)}>
             <span className="hex">{d.icon}</span>
-            <span><b>{d.name}</b><small>{d.tiers.map((x) => x.count).map((c, i) => <i key={c} className={i < t.tier ? 'on' : ''}>{c}</i>)}</small></span>
-            <strong>{t.count}</strong>
+            {t.tier > 0 && <strong>{t.count}</strong>}
+            <span><b>{d.name}</b><small>{t.tier > 0
+              ? d.tiers.map((x, i) => <i key={x.count} className={i === t.tier - 1 ? 'on' : ''}>{x.count}</i>)
+              : <i>{t.count} / {d.tiers[0].count}</i>}</small></span>
           </div>
         );
       })}
