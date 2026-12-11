@@ -115,6 +115,8 @@ const cellPos = (cell: number) => {
 const benchPos = (slot: number, top: boolean) => new THREE.Vector3((top ? -1 : 1) * (slot - 4) * 1.25, 0, top ? -6 : 6);
 /** Ha a nézett játékos vendégként harcol, a kispadja felül van; ezt a húzás és a jelölők is követik. */
 const side = { top: false };
+/** Álló egység iránya: a sajátjaink a kamerától el (felfelé), az ellenfél felénk (lefelé) néz; vendégként a kamera a túloldalon áll. */
+const restFacing = (enemy: boolean) => (enemy === side.top ? Math.PI : 0);
 const slotPos = (slot: number) => (slot < BENCH ? benchPos(slot, side.top) : cellPos(slot - BENCH + 28));
 /** Az életerőcsík beosztása: ennyi életerőnként egy vonás. */
 const HP_TICK = 300;
@@ -309,7 +311,11 @@ export class Arena {
     }
     this.boardOf = view.board;
     const flip = fight !== null && view.battleSide === 1;
-    if (flip !== side.top) { side.top = flip; this.resize(); }
+    if (flip !== side.top) {
+      side.top = flip;
+      this.resize();
+      for (const e of this.entities.values()) if (e.unit && e.hp > 0) e.group.rotation.y = restFacing(e.enemy);
+    }
     this.map.ring.visible = carousel;
     this.map.setInterest(interest(view.gold));
     if (carousel) { this.battle = null; this.clearSpins(); this.syncOrbs([]); return; }
@@ -402,7 +408,7 @@ export class Arena {
           aura.name = 'aura';
           group.add(aura);
         }
-        if (!x.enemy && x.def in UNITS && x.hp) group.rotation.y = Math.PI;
+        if (x.def in UNITS && x.hp) group.rotation.y = restFacing(x.enemy);
         this.scene.add(group);
         const tag = document.createElement('div');
         tag.className = `unit-tag${x.enemy ? ' enemy' : ''}`;
