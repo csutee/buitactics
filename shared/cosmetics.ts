@@ -14,6 +14,7 @@ export const ARENAS = [
   { id: 'jeg', name: 'Fagyos Csúcs', text: 'Jégkristályok és havas szirtek, hideg kék fényben.', colors: ['#b9d3ee', '#5f8fd0', '#e8d28a'] },
   { id: 'lava', name: 'Parázsvölgy', text: 'Vulkáni kőtábla izzó repedésekkel, parázsló égbolttal.', colors: ['#1a0906', '#6a2a1a', '#ff7a2e'] },
   { id: 'kert', name: 'Rózsakert', text: 'Napfényes kastélykert rózsabokrokkal és fakerítéssel.', colors: ['#8fc7e8', '#6f9e5a', '#c98f4a'] },
+  { id: 'sivatag', name: 'Sivatagi Templom', text: 'Napperzselt homokkő sziget pálmafákkal és téglaúttal.', colors: ['#f2c27a', '#e08a3a', '#6a3f4a'] },
 ] as const;
 
 export type LegendId = (typeof LEGENDS)[number]['id'];

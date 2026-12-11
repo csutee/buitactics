@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { BENCH } from '../../shared/game.ts';
 import type { ArenaId } from '../../shared/cosmetics.ts';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { rand, type Place } from './scenery-util.ts';
+
+/** Modellezett arénák (client/src/arenas/<id>.glb): csak a címük töltődik be előre, maga a fájl akkor, amikor kell. */
+const arenaFiles = import.meta.glob('./arenas/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+/** A modell elhelyezése: méret és függőleges eltolás, hogy a kispadjai a játék kispadjaira (z = ±6) essenek. */
+/** Modellezett arénán a kamatjelek helye (a modell rácsos oszlopainak teteje). */
+const TANK_X = 5.95, TANK_Y = 0.5, TANK_Z = 2.1;
+const ARENA_FIT: Partial<Record<ArenaId, { scale: number; y: number }>> = { sivatag: { scale: 9.6, y: -0.2 } };
 
 /** Egy aréna színvilága. Az elrendezés minden arénában ugyanaz, mert az a játékhoz kell. */
 export type Theme = {
@@ -12,6 +20,8 @@ export type Theme = {
   wall: string[]; roof: string[]; lamp: string[]; gear: [string, string]; stage: string; halo: string; gem: string; gemGlow: string;
   sign: [string, string]; signGlow: string; bush: string; flower: string; post: string; bulb: string; bulbGlow: string;
   hex: string; carousel: [string, string, string]; stone: [string, string[]];
+  /** Modellezett aréna: a tábla körüli díszletet a modell adja, kódból csak a játékhoz kellő részek (hexák, portálok, kamatjelek) készülnek. */
+  model?: ArenaId;
 };
 
 export const THEMES: Record<ArenaId, Theme> = {
@@ -62,6 +72,19 @@ export const THEMES: Record<ArenaId, Theme> = {
     lamp: ['#ffe9a8', '#fff6d8', '#ffd25a'], gear: ['#a8885a', '#8a6a44'], stage: '#8aa86a', halo: '#ffd25a', gem: '#ff8fb5', gemGlow: '#ffc3d8',
     sign: ['#4f7a3e', '#fff6d8'], signGlow: '#ffe9a8', bush: '#3f7a3a', flower: '#ff6fa8', post: '#5a4228', bulb: '#fff2c0', bulbGlow: '#ffd25a',
     hex: '#ffffff', carousel: ['#c98f4a', '#6a8a4a', '#fff2c0'], stone: ['#d8ccb4', ['#ffffff', '#a8987a', '#e6dcc6', '#8a7a5a']],
+  },
+  sivatag: {
+    bg: '#f3cf8f', fog: '#f6dcae', sky: '#ffffff', ground: '#7a9e5a', sun: '#fff1cf',
+    abyss: ['#e8b56a', ['#f2c27a', '#d89a52', '#f6d49a', '#c8843e', '#eac08a', '#fff0d0']],
+    floor: ['#c9b48a', ['#d8c49a', '#b39e72', '#e6d6b0', '#a38c62', '#cdb88e']], floorLine: '#8a7450', floorShade: '#4a3a2030',
+    glyphs: ['#e24f8a', '#4fae5a', '#f2b632', '#ff8fb5'], glyphText: '#8a5a3a',
+    body: '#7a5a3a', rim: '#c98f4a', rail: '#d8a060', tie: '#8a6a44', bench: '#b38a5a', benchLine: '#7a5a3a', cone: '#e24f8a',
+    portal: '#8a5a3e', portalArt: ['#e24f8a', '#ffd25a'], portalGlow: ['#ff8fb5', '#ffd25a'], tankBase: '#6a3f4a', tankOff: '#4a2e36',
+    wall: ['#e6d8c0', '#d8c8aa', '#efe3cc', '#cdbb9a', '#e2d2b4', '#d4c2a2'], roof: ['#c84a3a', '#b8402e', '#d85a46', '#a8382a', '#e06a50', '#c04434'],
+    lamp: ['#ffe9a8', '#fff6d8', '#ffd25a'], gear: ['#a8885a', '#8a6a44'], stage: '#8aa86a', halo: '#ffd25a', gem: '#ff8fb5', gemGlow: '#ffc3d8',
+    sign: ['#4f7a3e', '#fff6d8'], signGlow: '#ffe9a8', bush: '#3f7a3a', flower: '#ff6fa8', post: '#5a4228', bulb: '#fff2c0', bulbGlow: '#ffd25a',
+    hex: '#fff6d8', carousel: ['#c98f4a', '#8a5a3e', '#fff2c0'], stone: ['#d8ccb4', ['#ffffff', '#a8987a', '#e6dcc6', '#8a7a5a']],
+    model: 'sivatag',
   },
 };
 
@@ -198,6 +221,43 @@ function octagon(w: number, h: number, cut: number) {
 }
 
 /** Felépíti a pályát. A visszaadott részeket az Arena kapcsolgatja. */
+/** A modellezett aréna betöltése a háttérben; amíg tölt, csak a játékhoz kellő részek látszanak. */
+const arenaCache = new Map<ArenaId, Promise<THREE.Object3D>>();
+function arenaModel(id: ArenaId, url: string) {
+  let p = arenaCache.get(id);
+  if (!p) {
+    p = new GLTFLoader().loadAsync(url).then((gltf) => {
+      gltf.scene.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const old = o.material as THREE.MeshStandardMaterial;
+        // A többi díszlettel egyező, matt fényezés; háló és anyag közös, arénaváltáskor sem dobjuk el
+        o.material = new THREE.MeshLambertMaterial({ map: old.map });
+        o.material.userData.shared = true;
+        o.geometry.userData.shared = true;
+        o.receiveShadow = true;
+      });
+      return gltf.scene;
+    });
+    arenaCache.set(id, p);
+  }
+  return p;
+}
+
+/** A modellezett aréna betöltése a háttérben; amíg tölt, csak a játékhoz kellő részek látszanak. */
+function loadArena(scene: THREE.Object3D, id: ArenaId) {
+  const url = arenaFiles[`./arenas/${id}.glb`];
+  const fit = ARENA_FIT[id];
+  if (!url || !fit) return;
+  arenaModel(id, url).then((src) => {
+    // Ha közben másik arénára váltottunk, a régi (már kivett) jelenetbe nem tesszük be
+    if (!scene.parent) return;
+    const m = src.clone(true);
+    m.scale.setScalar(fit.scale);
+    m.position.y = fit.y;
+    scene.add(m);
+  }).catch(() => {});
+}
+
 export function buildScenery(scene: THREE.Object3D, cellPos: Place, slotPos: Place, size: number, th: Theme = THEMES.neon) {
   const stone = painted(256, 256, th.stone[0], th.stone[1], 130);
   stone.wrapS = stone.wrapT = THREE.RepeatWrapping;
@@ -237,6 +297,10 @@ export function buildScenery(scene: THREE.Object3D, cellPos: Place, slotPos: Pla
   abyss.position.y = -6;
   scene.add(abyss);
 
+  const gears: THREE.Group[] = [];
+  let gem: THREE.Object3D | null = null;
+  if (th.model) loadArena(scene, th.model);
+  else {
   // Emelt aréna
   const shape = new THREE.Shape(octagon(7.3, 7.2, 1.9));
   const floorMap = painted(1536, 1536, th.floor[0], th.floor[1], 520, (c) => floorArt(c, th));
@@ -282,6 +346,8 @@ export function buildScenery(scene: THREE.Object3D, cellPos: Place, slotPos: Pla
     for (let i = 0; i < 6; i++) add(new THREE.ConeGeometry(0.2, 0.34, 3), th.cone, (i - 2.5) * 2.05, 0, z + s * 0.93).rotation.x = (s * Math.PI) / 2;
   }
 
+  }
+
   // Portálok, ahol a játékosfigurák állnak
   const portals = [-1, 1].map((s) => {
     const x = s * 8.1;
@@ -301,18 +367,20 @@ export function buildScenery(scene: THREE.Object3D, cellPos: Place, slotPos: Pla
   const tanks: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   const tankGlow: THREE.Sprite[] = [];
   for (const s of [-1, 1]) {
-    add(box(1.7, 0.5, 5.3), th.tankBase, s * 8.2, -0.35, s * 1.0).castShadow = true;
+    // Modellezett arénán a modell rácsos oszlopaira kerülnek, talapzat nélkül
+    const tx = s * (th.model ? TANK_X : 8.2), ty = th.model ? TANK_Y : 0.12;
+    if (!th.model) add(box(1.7, 0.5, 5.3), th.tankBase, tx, -0.35, s * 1.0).castShadow = true;
     for (let i = 0; i < 5; i++) {
-      const z = s * (3.1 - i * 1.05);
-      add(box(1.5, 0.12, 0.84), th.rim, s * 8.2, -0.06, z);
-      const tank = lit(cyl(0.28, 0.28, 1.15, 10), th.tankOff, s * 8.2, 0.12, z);
+      const z = s * ((th.model ? TANK_Z : 3.1) - i * 1.05);
+      if (!th.model) add(box(1.5, 0.12, 0.84), th.rim, tx, -0.06, z);
+      const tank = lit(cyl(0.28, 0.28, 1.15, 10), th.tankOff, tx, ty, z);
       tank.rotation.z = Math.PI / 2;
-      if (s < 0) { tanks.push(tank); tankGlow.push(light('#46ff6a', s * 8.2, 0.3, z, 2)); }
+      if (s < 0) { tanks.push(tank); tankGlow.push(light('#46ff6a', tx, ty + 0.18, z, 2)); }
     }
   }
 
   // Környezet: tornyok, fogaskerekek, neonok
-  const gears: THREE.Group[] = [];
+  if (!th.model) {
   const gear = (x: number, y: number, z: number, q: number, color: string) => {
     const g = new THREE.Group();
     add(cyl(q, q, 0.4, 20), color, 0, 0, 0, g);
@@ -345,7 +413,7 @@ export function buildScenery(scene: THREE.Object3D, cellPos: Place, slotPos: Pla
   const halo = lit(new THREE.TorusGeometry(2.02, 0.08, 6, 36), th.halo, 12, -0.45, 0);
   halo.rotation.x = Math.PI / 2;
   add(cyl(0.5, 0.7, 1.4, 8), th.rail, 12, 0.2, 0).castShadow = true;
-  const gem = lit(new THREE.OctahedronGeometry(0.6), th.gem, 12, 1.6, 0);
+  gem = lit(new THREE.OctahedronGeometry(0.6), th.gem, 12, 1.6, 0);
   light(th.gemGlow, 12, 1.6, 0, 5);
   // Neon cégér a bal oldalon
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.2), new THREE.MeshBasicMaterial({
@@ -393,6 +461,8 @@ export function buildScenery(scene: THREE.Object3D, cellPos: Place, slotPos: Pla
       add(cyl(0.12, 0.18, 1.6, 6), '#6a4a2a', x, -1.6, z);
       add(new THREE.IcosahedronGeometry(0.9 + deco() * 0.4, 1), i % 3 ? '#4f8f4a' : '#ffb3cf', x, -0.5, z);
     }
+  }
+
   }
 
   // Hexák: csak egység mozgatásakor látszanak, mint a TFT-ben
@@ -445,8 +515,10 @@ export function buildScenery(scene: THREE.Object3D, cellPos: Place, slotPos: Pla
     animate(ms: number) {
       gears.forEach((g, i) => { g.rotation.y = (ms / 4000) * (i % 2 ? -1 : 1); });
       portals.forEach((p, i) => { p.rotation.z = (ms / 5000) * (i ? -1 : 1); });
-      gem.rotation.y = ms / 900;
-      gem.position.y = 1.6 + Math.sin(ms / 700) * 0.15;
+      if (gem) {
+        gem.rotation.y = ms / 900;
+        gem.position.y = 1.6 + Math.sin(ms / 700) * 0.15;
+      }
     },
   };
 }
