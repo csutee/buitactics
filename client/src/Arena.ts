@@ -258,11 +258,11 @@ export class Arena {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     // Széles képernyőn közelebb: a tábla és a kispad töltse ki a képet a bolt fölött
-    const d = Math.max(1.16, 1.75 / this.camera.aspect);
+    const d = Math.max(1.32, 1.75 / this.camera.aspect);
     // Vendégként a kamera a tábla túloldalán áll: mindenki a saját oldaláról látja a harcot, mint a TFT-ben
     const k = side.top ? -1 : 1;
     this.camera.position.set(0, 13.5 * d, 12.5 * d * k);
-    this.camera.lookAt(0, 0, 2.4 * k);
+    this.camera.lookAt(0, 0, 2.0 * k);
     Object.assign(this.scene.fog!, { near: 21 * d, far: 48 * d });
     this.camera.updateProjectionMatrix();
   }
