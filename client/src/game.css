@@ -312,7 +312,7 @@
   color: var(--up); text-shadow: 0 0 6px var(--up), 0 1px 2px #000; animation: upstar 1s ease-in-out infinite; pointer-events: none; }
 @keyframes upstar { 0%, 100% { opacity: 1; transform: translateX(-50%) scale(1); } 50% { opacity: .55; transform: translateX(-50%) scale(1.15); } }
 
-/* Nagy képernyőn a HUD arányosan nagyobb (az elrendezés 800 px magasra készült) */
-@media (min-height: 880px) and (min-width: 1300px) { .hud, .traits, .items, .ranking, .round, .info, .damage { zoom: 1.2; } }
-@media (min-height: 1000px) and (min-width: 1600px) { .hud, .traits, .items, .ranking, .round, .info, .damage { zoom: 1.35; } }
-@media (min-height: 1300px) and (min-width: 2200px) { .hud, .traits, .items, .ranking, .round, .info, .damage { zoom: 1.7; } }
+/* Nagy képernyőn a HUD kissé nagyobb (az elrendezés 800 px magasra készült), de csak mérsékelten */
+@media (min-height: 950px) and (min-width: 1500px) { .hud, .traits, .items, .ranking, .round, .info, .damage { zoom: 1.12; } }
+@media (min-height: 1150px) and (min-width: 1900px) { .hud, .traits, .items, .ranking, .round, .info, .damage { zoom: 1.25; } }
+@media (min-height: 1400px) and (min-width: 2400px) { .hud, .traits, .items, .ranking, .round, .info, .damage { zoom: 1.4; } }
