@@ -7,8 +7,10 @@ import { rand, type Place } from './scenery-util.ts';
 /** Modellezett arénák (client/src/arenas/<id>.glb): csak a címük töltődik be előre, maga a fájl akkor, amikor kell. */
 const arenaFiles = import.meta.glob('./arenas/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 /** A modell elhelyezése: méret és függőleges eltolás, hogy a kispadjai a játék kispadjaira (z = ±6) essenek. */
-/** Modellezett arénán a kamatjelek helye (a modell rácsos oszlopainak teteje). */
-const TANK_X = 5.95, TANK_Y = 0.5, TANK_Z = 2.1;
+/** Modellezett arénán a kamatjelek talapzata, ami eltakarja a modell egyenetlen rácsos oszlopait:
+ *  x, a talapzat közepe (z) és hossza oldalanként (bal: a sajátod), valamint a teteje (y). */
+const TANK_ROWS: Record<string, { x: number; z: number; len: number }> = { '-1': { x: -5.8, z: 0.2, len: 6 }, '1': { x: 5.8, z: -1.15, len: 6.2 } };
+const TANK_TOP = 0.62;
 const ARENA_FIT: Partial<Record<ArenaId, { scale: number; y: number }>> = { sivatag: { scale: 9.6, y: -0.2 } };
 
 /** Egy aréna színvilága. Az elrendezés minden arénában ugyanaz, mert az a játékhoz kell. */
@@ -367,12 +369,14 @@ export function buildScenery(scene: THREE.Object3D, cellPos: Place, slotPos: Pla
   const tanks: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   const tankGlow: THREE.Sprite[] = [];
   for (const s of [-1, 1]) {
-    // Modellezett arénán a modell rácsos oszlopaira kerülnek, talapzat nélkül
-    const tx = s * (th.model ? TANK_X : 8.2), ty = th.model ? TANK_Y : 0.12;
-    if (!th.model) add(box(1.7, 0.5, 5.3), th.tankBase, tx, -0.35, s * 1.0).castShadow = true;
+    // Modellezett arénán saját talapzat fedi a modell rácsos oszlopát, öt egyforma rekesszel
+    const row = th.model ? TANK_ROWS[s] : { x: s * 8.2, z: s * 1.0, len: 5.3 };
+    const tx = row.x, top = th.model ? TANK_TOP : -0.1, ty = top + 0.22;
+    const step = row.len / 5.05;
+    add(box(th.model ? 1.3 : 1.7, 0.8, row.len), th.tankBase, tx, top - 0.4, row.z).castShadow = true;
     for (let i = 0; i < 5; i++) {
-      const z = s * ((th.model ? TANK_Z : 3.1) - i * 1.05);
-      if (!th.model) add(box(1.5, 0.12, 0.84), th.rim, tx, -0.06, z);
+      const z = row.z + s * (2 - i) * step;
+      add(box(th.model ? 1.15 : 1.5, 0.12, step * 0.8), th.rim, tx, top + 0.04, z);
       const tank = lit(cyl(0.28, 0.28, 1.15, 10), th.tankOff, tx, ty, z);
       tank.rotation.z = Math.PI / 2;
       if (s < 0) { tanks.push(tank); tankGlow.push(light('#46ff6a', tx, ty + 0.18, z, 2)); }
